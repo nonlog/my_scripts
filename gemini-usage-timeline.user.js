@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Usage & Timeline
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      1.3.0
+// @version      1.3.1
 // @description  Show 5-hour and weekly usage quotas beside the Gemini Web sidebar profile, plus a Codex-style right-side turn timeline.
 // @homepage     https://github.com/nonlog/my_scripts
 // @supportURL   https://github.com/nonlog/my_scripts/issues
@@ -1356,6 +1356,8 @@
       autoHighBtn.textContent = next ? 'Auto High: ON' : 'Auto High: OFF';
       if (next) {
         autoHighDoneScopes.clear();
+        autoHighUserOverrides.clear();
+        autoHighAttempts.clear();
         ensureHighThinkingLevel();
       }
     });
@@ -2474,11 +2476,15 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Auto High Thinking Level
+  // Auto High Thinking Level (Chat mode only; works on new & existing chats)
   // ---------------------------------------------------------------------------
 
   const autoHighDoneScopes = new Set();
+  const autoHighUserOverrides = new Set();
+  const autoHighAttempts = new Map();
   let autoHighInFlight = false;
+  let autoHighLastAttemptAt = 0;
+  let autoHighNavSettleUntil = 0;
 
   function isAutoHighEnabled() {
     const raw = safeGetStorage(STORAGE_KEYS.autoHigh);
@@ -2487,6 +2493,35 @@
 
   function setAutoHighEnabled(enabled) {
     safeSetStorage(STORAGE_KEYS.autoHigh, enabled ? '1' : '0');
+  }
+
+  function getWorkspaceMode() {
+    const segButtons = Array.from(document.querySelectorAll?.('.gem-segmented-button-action') || []);
+    for (const seg of segButtons) {
+      const label = (seg.innerText || seg.textContent || '').trim();
+      const pressed = seg.getAttribute?.('aria-pressed') === 'true';
+      if (!pressed) continue;
+      if (/^(?:task|任务)$/i.test(label)) return 'task';
+      if (/^(?:chat|对话|聊天)$/i.test(label)) return 'chat';
+    }
+
+    // Existing conversation: Task conversations show a Task status pill in the top-right header
+    // and do not have a "Share conversation" button.
+    const topRightBtns = Array.from(document.querySelectorAll?.('button, [role="button"]') || []).filter((el) => {
+      if (!el.getBoundingClientRect) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.top < 110 && r.left > (window.innerWidth || 1200) * 0.45;
+    });
+    const hasShareBtn = topRightBtns.some((el) =>
+      /share|分享/i.test(`${el.getAttribute?.('aria-label') || ''} ${el.innerText || el.textContent || ''}`)
+    );
+    const hasTaskPill = topRightBtns.some((el) =>
+      /^(?:complete|completed|running|in progress|needs input|computer|已完成|运行中|需要输入)$/i.test(
+        (el.innerText || el.textContent || '').trim()
+      )
+    );
+    if (hasTaskPill && !hasShareBtn) return 'task';
+    return 'chat';
   }
 
   function extractModeButtonMeta(btn) {
@@ -2513,9 +2548,29 @@
     return null;
   }
 
+  function getCurrentAutoHighScope(btn) {
+    const meta = extractModeButtonMeta(btn);
+    const convKey = extractConversationKey() || 'new';
+    const workspaceMode = getWorkspaceMode();
+    return {
+      meta,
+      convKey,
+      workspaceMode,
+      scopeKey: `${workspaceMode}::${convKey}::${meta.modelBase}`,
+    };
+  }
+
+  function resetAutoHighForNavigation(delayMs = 450) {
+    autoHighNavSettleUntil = Date.now() + delayMs;
+    setTimeout(() => {
+      ensureHighThinkingLevel();
+    }, delayMs + 40);
+  }
+
   function ensureHighThinkingLevel() {
     if (!isAutoHighEnabled() || autoHighInFlight) return false;
     if (NON_CHAT_PATH_RE.test(location.pathname)) return false;
+    if (Date.now() < autoHighNavSettleUntil) return false;
     if (typeof isGenerating === 'function' && isGenerating()) return false;
 
     const btn = findModePickerButton();
@@ -2523,19 +2578,24 @@
     if (btn.disabled || btn.getAttribute?.('aria-disabled') === 'true') return false;
     if (btn.getAttribute?.('aria-expanded') === 'true') return false;
 
-    const meta = extractModeButtonMeta(btn);
+    const { meta, workspaceMode, scopeKey } = getCurrentAutoHighScope(btn);
+    if (workspaceMode === 'task') return false;
     if (meta.isAuto) return false;
-
-    const convKey = extractConversationKey() || 'new';
-    const scopeKey = `${convKey}::${meta.modelBase}`;
+    if (autoHighUserOverrides.has(scopeKey)) return false;
     if (meta.isHigh) {
       autoHighDoneScopes.add(scopeKey);
       return false;
     }
     if (autoHighDoneScopes.has(scopeKey)) return false;
 
+    const now = Date.now();
+    if (now - autoHighLastAttemptAt < 500) return false;
+    const tries = autoHighAttempts.get(scopeKey) || 0;
+    if (tries >= 3) return false;
+    autoHighAttempts.set(scopeKey, tries + 1);
+    autoHighLastAttemptAt = now;
+
     autoHighInFlight = true;
-    autoHighDoneScopes.add(scopeKey);
     document.documentElement?.classList?.add('gxu-auto-thinking-stealth');
 
     try {
@@ -2547,6 +2607,7 @@
     }
 
     setTimeout(() => {
+      let clickedHigh = false;
       try {
         const ctrlId = btn.getAttribute?.('aria-controls');
         const menu =
@@ -2567,6 +2628,10 @@
             highItem.getAttribute?.('aria-checked') !== 'true'
           ) {
             highItem.click?.();
+            clickedHigh = true;
+          } else if (radios.length === 0) {
+            // Mode menu has no thinking-level options (e.g., Task mode): stop retrying for this scope
+            autoHighDoneScopes.add(scopeKey);
           }
         }
       } finally {
@@ -2576,9 +2641,18 @@
           }
           document.documentElement?.classList?.remove('gxu-auto-thinking-stealth');
           autoHighInFlight = false;
-        }, 80);
+
+          if (clickedHigh) {
+            const updatedMeta = extractModeButtonMeta(btn);
+            if (updatedMeta.isHigh) {
+              autoHighDoneScopes.add(scopeKey);
+            } else if ((autoHighAttempts.get(scopeKey) || 0) < 3) {
+              setTimeout(() => ensureHighThinkingLevel(), 600);
+            }
+          }
+        }, 100);
       }
-    }, 120);
+    }, 140);
 
     return true;
   }
@@ -2663,6 +2737,7 @@
       if (location.href !== lastHref) {
         const prevAccount = getAccountIndex(lastHref);
         lastHref = location.href;
+        resetAutoHighForNavigation(450);
         const nextAccount = getAccountIndex(lastHref);
         if (nextAccount !== prevAccount) {
           currentQuota = loadCachedQuota(nextAccount);
@@ -2718,6 +2793,34 @@
 
     window.addEventListener('popstate', scheduleUISync);
 
+    document.addEventListener(
+      'click',
+      (e) => {
+        if (!e?.isTrusted) return;
+        const target = e.target;
+        const radio = target?.closest?.('gem-menu-item[role="menuitemradio"], [role="menuitemradio"]');
+        if (radio && !radio.hasAttribute?.('data-mode-id')) {
+          const btn = findModePickerButton();
+          if (btn) {
+            const { scopeKey } = getCurrentAutoHighScope(btn);
+            autoHighUserOverrides.add(scopeKey);
+          }
+          return;
+        }
+        const seg = target?.closest?.('.gem-segmented-button-action');
+        if (seg && /^(?:chat|对话|聊天)$/i.test((seg.innerText || seg.textContent || '').trim())) {
+          for (const key of Array.from(autoHighDoneScopes)) {
+            if (key.startsWith('chat::new::')) autoHighDoneScopes.delete(key);
+          }
+          for (const key of Array.from(autoHighAttempts.keys())) {
+            if (key.startsWith('chat::new::')) autoHighAttempts.delete(key);
+          }
+          resetAutoHighForNavigation(300);
+        }
+      },
+      true
+    );
+
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) {
         scheduleUISync();
@@ -2755,6 +2858,7 @@
       exportConversationMarkdown,
       syncMenuExportItem,
       ensureHighThinkingLevel,
+      getWorkspaceMode,
     });
   }
 
