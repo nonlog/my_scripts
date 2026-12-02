@@ -2,8 +2,9 @@
 
 Independent Tampermonkey / ScriptCat userscript for **Gemini Web** (`gemini.google.com`) that adds:
 
-1. **5-Hour & Weekly Usage Quota Indicator** flush inside the bottom-left Gemini sidebar footer row between your profile (`avatar / tier`) and the Settings gear (`5h` & `7d` progress bars + English Material 3 popover with reset countdowns).
+1. **5-Hour & Weekly Usage Quota Indicator** flush inside the bottom-left Gemini sidebar footer row between your profile (`avatar / tier`) and the Settings gear (`5h` & `7d` progress bars + English Material 3 popover with reset countdowns, `Chat` / `Task` mode badge, Markdown export, and `Auto High` toggle).
 2. **Codex-Style Right-Side Turn Timeline** along the right margin of the conversation pane with active-turn scroll tracking, left-opening hover prompt preview cards, turn bookmarking, and one-click smooth jump.
+3. **Chat-Only Auto High Thinking Level** across both Gemini Web frontends (Angular `gem-menu` and React/Base-UI Island `[data-base-ui-portal]` submenus), automatically upgrading manual models (`Hydrogen`, `Neon`, `Carbon`) from `Low` to `High` in Chat mode while accurately skipping Task mode and respecting manual `Low` / `Medium` overrides.
 
 ## Install
 

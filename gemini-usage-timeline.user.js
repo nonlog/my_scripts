@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Usage & Timeline
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      1.3.2
+// @version      1.3.3
 // @description  Show 5-hour and weekly usage quotas beside the Gemini Web sidebar profile, plus a Codex-style right-side turn timeline.
 // @homepage     https://github.com/nonlog/my_scripts
 // @supportURL   https://github.com/nonlog/my_scripts/issues
@@ -86,8 +86,13 @@
     '.thinking-process',
     '[data-test-id="model-thoughts"]',
     '[data-test-id*="thought"]',
+    '[data-testid="spark-thinking-steps"]',
+    '[data-testid*="thinking-step"]',
+    '[data-step-type]',
     '[data-test-id*="tool"]',
     '[data-test-id*="code-execution"]',
+    '[data-testid="chat-response-action-bar"]',
+    '[data-testid="user-turn-actions"]',
     '.tool-call',
     '.tool-calls-container',
     '.tool-use',
@@ -341,7 +346,10 @@
       }
     }
 
-    const bubble = turnEl.querySelector?.('[data-testid="user-prompt-bubble"], .user-query-bubble-with-background, .query-text, .user-query-text') || turnEl;
+    const bubble =
+      turnEl.querySelector?.(
+        '[data-testid="user-prompt-content"], [data-testid="user-prompt-bubble"], .user-query-bubble-with-background, .query-text, .user-query-text'
+      ) || turnEl;
     const cloneText = (bubble.innerText || bubble.textContent || '').trim();
     return { ...cleanPromptLines(cloneText), raw: cloneText };
   }
@@ -940,6 +948,42 @@
         color: var(--gxu-accent-5h);
         border-color: var(--gxu-accent-5h);
       }
+
+      .gxu-pop-toggle[data-workspace-mode="task"] {
+        opacity: 0.65;
+      }
+
+      .gxu-pop-title-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .gxu-mode-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        line-height: 1.4;
+        border: 1px solid var(--gxu-border);
+        color: var(--gxu-text-secondary);
+        background: var(--gxu-surface-hover);
+      }
+
+      .gxu-mode-pill[data-mode="chat"] {
+        color: var(--gxu-accent-5h);
+      }
+
+      .gxu-mode-pill[data-mode="task"] {
+        color: var(--gxu-accent-warn);
+      }
+
+      .gxu-mode-pill[data-hidden="true"] {
+        display: none !important;
+      }
     `;
     (document.head || document.documentElement).appendChild(style);
   }
@@ -1249,18 +1293,29 @@
     const popWkRem = h('span', { id: 'gxu-pop-wk-rem', textContent: '' });
 
     const popUpdated = h('span', { id: 'gxu-pop-updated', textContent: 'Syncing…' });
+    const workspaceModePill = h('span', {
+      className: 'gxu-mode-pill',
+      id: 'gxu-workspace-mode',
+      'data-mode': 'chat',
+      'data-hidden': 'true',
+      textContent: 'Chat',
+    });
     const autoHighBtn = h('button', {
       type: 'button',
       className: 'gxu-pop-toggle',
       id: 'gxu-auto-high-btn',
       'data-enabled': isAutoHighEnabled() ? 'true' : 'false',
-      title: 'Automatically switch model thinking level to High',
+      'data-workspace-mode': 'chat',
+      title: 'Automatically switch model thinking level to High in Chat mode',
       textContent: isAutoHighEnabled() ? 'Auto High: ON' : 'Auto High: OFF',
     });
 
     popoverEl = h('div', { className: 'gxu-quota-popover', id: 'gxu-quota-popover' }, [
       h('div', { className: 'gxu-pop-header' }, [
-        h('div', { className: 'gxu-pop-title', textContent: 'Usage limits' }),
+        h('div', { className: 'gxu-pop-title-wrap' }, [
+          h('div', { className: 'gxu-pop-title', textContent: 'Usage limits' }),
+          workspaceModePill,
+        ]),
         h('div', { className: 'gxu-pop-actions' }, [exportBtn, modeBtn, refreshBtn, usageLink]),
       ]),
       h('div', { className: 'gxu-pop-section', 'data-window': '5h' }, [
@@ -1304,6 +1359,7 @@
       popUpdated,
       exportBtn,
       autoHighBtn,
+      workspaceModePill,
     };
 
     const swallowPress = (e) => {
@@ -2211,7 +2267,9 @@
     if (!respEl) return '';
     const contentNodes = deduplicateElements(
       Array.from(
-        respEl.querySelectorAll?.('message-content, .markdown-main-panel, [data-test-id="model-response-text"]') || []
+        respEl.querySelectorAll?.(
+          'message-content, .markdown-main-panel, [data-test-id="model-response-text"], [data-model-response-turn-id], [data-inline-copy-host]'
+        ) || []
       ).filter((el) => !el.closest?.(EXCLUDED_RESPONSE_SELECTOR))
     );
     const targets = contentNodes.length > 0 ? contentNodes : [respEl];
@@ -2260,8 +2318,8 @@
   }
 
   function getConversationTitle() {
-    const title = (document.title || '').replace(/\s*-\s*Gemini\s*$/i, '').trim();
-    if (title && !/^Gemini$/i.test(title)) return title;
+    const title = (document.title || '').replace(/\s*-\s*(?:Google\s+)?Gemini\s*$/i, '').trim();
+    if (title && !/^(?:Google\s+)?Gemini$/i.test(title)) return title;
     const firstTurn = timelineTurns[0]?.title;
     return firstTurn || 'Gemini Conversation';
   }
@@ -2273,10 +2331,12 @@
     const pad = (n) => String(n).padStart(2, '0');
     const exportedAt = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
 
+    const modeLabel = getWorkspaceMode() === 'task' ? 'Task' : 'Chat';
     const lines = [
       `# ${title}`,
       '',
       `- URL: ${location.href}`,
+      `- Mode: ${modeLabel}`,
       `- Exported: ${exportedAt}`,
       '',
     ];
@@ -2323,14 +2383,17 @@
     return { filename, markdown: md };
   }
 
-  function closeActiveMenuOverlay() {
+  function closeActiveMenuOverlay(triggerBtn = null) {
     const backdrop = document.querySelector?.('.cdk-overlay-backdrop');
     if (backdrop?.click) {
       backdrop.click();
       return;
     }
     if (typeof KeyboardEvent === 'function') {
-      document.dispatchEvent?.(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      document.dispatchEvent?.(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      if (triggerBtn && triggerBtn.getAttribute?.('aria-expanded') === 'true') {
+        document.dispatchEvent?.(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      }
     }
   }
 
@@ -2487,15 +2550,19 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Auto High Thinking Level (Chat mode only; works on new & existing chats)
+  // Workspace Mode (Chat vs Task) & Auto High Thinking Level
   // ---------------------------------------------------------------------------
 
   const autoHighDoneScopes = new Set();
   const autoHighUserOverrides = new Set();
   const autoHighAttempts = new Map();
+  const detectedTaskConvs = new Set();
   let autoHighInFlight = false;
   let autoHighLastAttemptAt = 0;
   let autoHighNavSettleUntil = 0;
+  let autoHighRetryTimer = null;
+  let lastObservedConvKey = '';
+  let lastObservedWorkspaceMode = 'chat';
 
   function isAutoHighEnabled() {
     const raw = safeGetStorage(STORAGE_KEYS.autoHigh);
@@ -2506,56 +2573,229 @@
     safeSetStorage(STORAGE_KEYS.autoHigh, enabled ? '1' : '0');
   }
 
+  function isDraftConversationKey(convKey) {
+    return !convKey || convKey === 'new' || convKey.endsWith(':draft');
+  }
+
+  function stripMaterialIconLigatures(raw) {
+    return String(raw || '')
+      .replace(
+        /\b(?:keyboard_arrow_(?:down|up|right|left)|expand_(?:more|less)|arrow_drop_(?:down|up)|unfold_more|check_small|check_circle|progress_activity|pause_circle|more_vert|more_horiz|computer|schedule|error)\b/gi,
+        ' '
+      )
+      .replace(/(?:keyboard_arrow_(?:down|up|right|left)|expand_(?:more|less)|arrow_drop_(?:down|up))/gi, ' ')
+      .replace(/^check_small/i, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function isElementRendered(el) {
+    if (!el) return false;
+    if (!el.getBoundingClientRect) return true;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }
+
+  function classifyDraftSwitcherItem(el) {
+    if (!el) return null;
+    const jslog = el.getAttribute?.('jslog') || '';
+    if (jslog.startsWith('370080;')) return 'task';
+    if (jslog.startsWith('370079;')) return 'chat';
+    const parentVal = el.closest?.('gem-segmented-button')?.getAttribute?.('data-value');
+    if (parentVal === '40') return 'task';
+    if (parentVal === '0') return 'chat';
+    const label = stripMaterialIconLigatures(el.innerText || el.textContent || '');
+    if (/^(?:task|tasks|任务)$/i.test(label)) return 'task';
+    if (/^(?:chat|chats|对话|聊天)$/i.test(label)) return 'chat';
+    return null;
+  }
+
+  function isDraftSwitcherSelected(el) {
+    if (!el) return false;
+    if (el.getAttribute?.('aria-pressed') === 'true') return true;
+    if (el.getAttribute?.('aria-selected') === 'true') return true;
+    if (el.hasAttribute?.('data-active') || el.hasAttribute?.('data-selected')) return true;
+    if (el.closest?.('gem-segmented-button.gem-segmented-button-selected')) return true;
+    return false;
+  }
+
   function getWorkspaceMode() {
-    const segButtons = Array.from(document.querySelectorAll?.('.gem-segmented-button-action') || []);
-    for (const seg of segButtons) {
-      const label = (seg.innerText || seg.textContent || '').trim();
-      const pressed = seg.getAttribute?.('aria-pressed') === 'true';
-      if (!pressed) continue;
-      if (/^(?:task|任务)$/i.test(label)) return 'task';
-      if (/^(?:chat|对话|聊天)$/i.test(label)) return 'chat';
+    const convKey = extractConversationKey();
+
+    // 1. Draft / new conversation switcher:
+    //    - Angular: .gem-segmented-button-action[aria-pressed="true"]
+    //    - React/Base-UI Island: [role="tablist"][aria-label*="Conversation mode"] [role="tab"][aria-selected="true"]
+    const draftCandidates = Array.from(
+      document.querySelectorAll?.(
+        '.gem-segmented-button-action, [role="tablist"] [role="tab"], [role="tab"]'
+      ) || []
+    ).filter(isElementRendered);
+
+    for (const item of draftCandidates) {
+      if (!isDraftSwitcherSelected(item)) continue;
+      const kind = classifyDraftSwitcherItem(item);
+      if (kind) return kind;
     }
 
-    // Existing conversation: Task conversations show a Task status pill in the top-right header
-    // and do not have a "Share conversation" button.
+    // 2. Existing conversation: check cached ground-truth & Remy (Task VM / Plan) structural markers
+    if (convKey && !isDraftConversationKey(convKey) && detectedTaskConvs.has(convKey)) {
+      return 'task';
+    }
+
+    const remyControls = Array.from(
+      document.querySelectorAll?.(
+        '[data-test-id="remy-vm-command-execution-button"], [data-test-id="remy-plan-pill"], [data-test-id^="remy-"], [data-testid^="remy-"], button[jslog^="323568;"], button[jslog^="322654;"]'
+      ) || []
+    ).filter(isElementRendered);
+    if (remyControls.length > 0) {
+      if (convKey && !isDraftConversationKey(convKey)) {
+        detectedTaskConvs.add(convKey);
+      }
+      return 'task';
+    }
+
+    // 3. Active sidebar conversation row Task spinner (progress_activity)
+    if (convKey && convKey.startsWith('app:') && !isDraftConversationKey(convKey)) {
+      const rawId = convKey.slice(4);
+      const sidebarItem =
+        document.querySelector?.(`[data-conversation-id="c_${rawId}"]`)?.closest?.('[data-test-id="conversation"]') ||
+        document.querySelector?.(`a[href$="/app/${rawId}"]`)?.closest?.('[data-test-id="conversation"], gem-nav-list-item');
+      if (sidebarItem && /\bprogress_activity\b/.test(sidebarItem.textContent || '')) {
+        detectedTaskConvs.add(convKey);
+        return 'task';
+      }
+    }
+
+    // 4. Fallback top-right header Task status pill check (ignores Material ligature prefixes like "computer Computer")
     const topRightBtns = Array.from(document.querySelectorAll?.('button, [role="button"]') || []).filter((el) => {
       if (!el.getBoundingClientRect) return false;
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0 && r.top < 110 && r.left > (window.innerWidth || 1200) * 0.45;
     });
     const hasShareBtn = topRightBtns.some((el) =>
-      /share|分享/i.test(`${el.getAttribute?.('aria-label') || ''} ${el.innerText || el.textContent || ''}`)
+      /\bshare\b|分享/i.test(`${el.getAttribute?.('aria-label') || ''} ${el.innerText || el.textContent || ''}`)
     );
-    const hasTaskPill = topRightBtns.some((el) =>
-      /^(?:complete|completed|running|in progress|needs input|computer|已完成|运行中|需要输入)$/i.test(
-        (el.innerText || el.textContent || '').trim()
-      )
-    );
-    if (hasTaskPill && !hasShareBtn) return 'task';
+    const hasTaskPill = topRightBtns.some((el) => {
+      const cleaned = stripMaterialIconLigatures(el.innerText || el.textContent || '');
+      const raw = (el.innerText || el.textContent || '').trim();
+      return (
+        /^(?:complete|completed|running|in progress|needs input|paused|stopped|failed|cancelled|canceled|computer|已完成|运行中|需要输入|已暂停|已停止)$/i.test(
+          cleaned
+        ) ||
+        /^(?:computer\s+computer|complete|completed|running|in progress|needs input|computer)$/i.test(raw)
+      );
+    });
+    if (hasTaskPill && !hasShareBtn) {
+      if (convKey && !isDraftConversationKey(convKey)) {
+        detectedTaskConvs.add(convKey);
+      }
+      return 'task';
+    }
+
     return 'chat';
+  }
+
+  function syncWorkspaceModeUI() {
+    const convKey = extractConversationKey();
+    const mode = getWorkspaceMode();
+    if (convKey) {
+      lastObservedConvKey = convKey;
+      lastObservedWorkspaceMode = mode;
+    }
+    if (uiRefs.workspaceModePill) {
+      if (!convKey) {
+        setAttrIfChanged(uiRefs.workspaceModePill, 'data-hidden', 'true');
+      } else {
+        setAttrIfChanged(uiRefs.workspaceModePill, 'data-hidden', 'false');
+        setAttrIfChanged(uiRefs.workspaceModePill, 'data-mode', mode);
+        uiRefs.workspaceModePill.textContent = mode === 'task' ? 'Task' : 'Chat';
+      }
+    }
+    if (uiRefs.autoHighBtn) {
+      setAttrIfChanged(uiRefs.autoHighBtn, 'data-workspace-mode', mode);
+      setAttrIfChanged(
+        uiRefs.autoHighBtn,
+        'title',
+        mode === 'task'
+          ? 'Task mode has no thinking-level menu (Auto High applies in Chat mode)'
+          : 'Automatically switch model thinking level to High in Chat mode'
+      );
+    }
+    return mode;
   }
 
   function extractModeButtonMeta(btn) {
     const aria = (btn.getAttribute?.('aria-label') || '').trim();
-    const text = (btn.innerText || btn.textContent || '').trim().replace(/\s+/g, ' ');
-    const combined = `${text} ${aria}`;
-    const isAuto = /\bauto\b|自动/i.test(combined);
-    const isHigh = /\bhigh\b|(?:^|\s)高(?:$|\s)/i.test(combined);
-    const modelBase = text
-      .replace(/\b(?:low|medium|high|keyboard_arrow_down|expand_more)\b/gi, '')
-      .replace(/[低中高]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim() || aria;
-    return { aria, text, isAuto, isHigh, modelBase };
+    const rawText = (btn.innerText || btn.textContent || '').trim();
+    const cleanedText = stripMaterialIconLigatures(rawText);
+    const ariaSelectionMatch = aria.match(/(?:currently|selected\s+model\s*:)\s*(.+)$/i);
+    const ariaSelection = ariaSelectionMatch ? stripMaterialIconLigatures(ariaSelectionMatch[1]) : '';
+    const effectiveLabel = cleanedText || ariaSelection || aria;
+    const combinedSelection = `${cleanedText} ${ariaSelection}`.trim() || aria;
+
+    const isAuto = /^(?:auto|自动)(?:\b|\s|$)/i.test(effectiveLabel) || /^(?:auto|自动)$/i.test(ariaSelection);
+    const isHigh = /\bhigh\b|(?:^|\s)高(?:$|\s)/i.test(combinedSelection);
+    const modelBase =
+      effectiveLabel
+        .replace(/\b(?:low|medium|high|thinking)\b/gi, '')
+        .replace(/[低中高]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim() || ariaSelection || aria;
+
+    return { aria, text: cleanedText, isAuto, isHigh, modelBase };
   }
 
   function findModePickerButton() {
-    const btns = Array.from(document.querySelectorAll?.('[data-test-id="bard-mode-menu-button"]') || []);
+    const btns = Array.from(
+      document.querySelectorAll?.(
+        '[data-test-id="bard-mode-menu-button"], [data-testid="bard-mode-menu-button"], button[aria-label^="Selected model:"], button[aria-label*="mode picker" i]'
+      ) || []
+    );
     for (const btn of btns) {
       if (!btn.getBoundingClientRect) return btn;
       const r = btn.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) return btn;
     }
+    return null;
+  }
+
+  function isModelOptionItem(el) {
+    if (!el) return false;
+    if (el.hasAttribute?.('data-mode-id')) return true;
+    const testId = el.getAttribute?.('data-test-id') || el.getAttribute?.('data-testid') || '';
+    if (testId.startsWith('bard-mode-option-')) return true;
+    const jslog = el.getAttribute?.('jslog') || '';
+    if (/^(?:242569|359084);/.test(jslog)) return true;
+    return false;
+  }
+
+  function classifyThinkingLevelItem(el) {
+    if (!el || isModelOptionItem(el)) return null;
+    const explicitLabel = (el.querySelector?.('.label')?.textContent || '').trim();
+    if (explicitLabel) {
+      if (/^(?:high|高)$/i.test(explicitLabel)) return 'high';
+      if (/^(?:medium|中)$/i.test(explicitLabel)) return 'medium';
+      if (/^(?:low|低)$/i.test(explicitLabel)) return 'low';
+    }
+
+    if (typeof document.createTreeWalker === 'function') {
+      const walker = document.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */);
+      while (walker.nextNode()) {
+        const t = (walker.currentNode.textContent || '').trim();
+        if (!t || /^(?:check_small|check|done)$/i.test(t)) continue;
+        if (/^(?:high|高)$/i.test(t)) return 'high';
+        if (/^(?:medium|中)$/i.test(t)) return 'medium';
+        if (/^(?:low|低)$/i.test(t)) return 'low';
+        break;
+      }
+    }
+
+    const fallback = (el.innerText || el.textContent || '')
+      .replace(/^(?:\s*(?:check_small|check|done)\s*)+/i, '')
+      .trim();
+    if (/^(?:high(?:\b|[A-Z])|高)/i.test(fallback) && !/^hydrogen/i.test(fallback)) return 'high';
+    if (/^(?:medium(?:\b|[A-Z])|中)/i.test(fallback)) return 'medium';
+    if (/^(?:low(?:\b|[A-Z])|低)/i.test(fallback)) return 'low';
     return null;
   }
 
@@ -2571,25 +2811,122 @@
     };
   }
 
+  function clearAutoHighForConv(convKey) {
+    const targetConv = convKey || extractConversationKey() || 'new';
+    const needle = `::${targetConv}::`;
+    for (const key of Array.from(autoHighDoneScopes)) {
+      if (key.includes(needle)) autoHighDoneScopes.delete(key);
+    }
+    for (const key of Array.from(autoHighUserOverrides)) {
+      if (key.includes(needle)) autoHighUserOverrides.delete(key);
+    }
+    for (const key of Array.from(autoHighAttempts.keys())) {
+      if (key.includes(needle)) autoHighAttempts.delete(key);
+    }
+  }
+
   function resetAutoHighForNavigation(delayMs = 450) {
     autoHighNavSettleUntil = Date.now() + delayMs;
-    setTimeout(() => {
+    if (autoHighRetryTimer) {
+      clearTimeout(autoHighRetryTimer);
+      autoHighRetryTimer = null;
+    }
+    autoHighRetryTimer = setTimeout(() => {
+      autoHighRetryTimer = null;
+      syncWorkspaceModeUI();
       ensureHighThinkingLevel();
+      // Follow-up check for conversations whose header/mode button hydrates slower after SPA routing
+      setTimeout(() => {
+        syncWorkspaceModeUI();
+        ensureHighThinkingLevel();
+      }, 650);
     }, delayMs + 40);
+  }
+
+  function findStopControl() {
+    return (
+      document.querySelector?.('.send-button.stop') ||
+      document.querySelector?.('button[aria-label*="Stop" i]') ||
+      document.querySelector?.('button[aria-label*="停止"]') ||
+      document.querySelector?.('mat-icon[fonticon="stop"], [data-mat-icon-name="stop"]') ||
+      null
+    );
+  }
+
+  function isCurrentlyGenerating() {
+    return Boolean(isGenerating || findStopControl());
+  }
+
+  function waitMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function pollForValue(getter, delays) {
+    const immediate = getter();
+    if (immediate) return immediate;
+    for (const ms of delays) {
+      await waitMs(ms);
+      const val = getter();
+      if (val) return val;
+    }
+    return null;
+  }
+
+  function findRootModeMenu(btn) {
+    const ctrlId = btn.getAttribute?.('aria-controls');
+    if (ctrlId) {
+      const byCtrl = document.getElementById(ctrlId);
+      if (byCtrl) return byCtrl;
+    }
+    const gemMenu = document.querySelector?.('[data-test-id="gem-mode-menu"]');
+    if (gemMenu) return gemMenu;
+    const btnId = btn.id;
+    const menus = Array.from(document.querySelectorAll?.('[role="menu"]') || []);
+    if (btnId) {
+      const labelled = menus.find((m) => m.getAttribute?.('aria-labelledby') === btnId);
+      if (labelled) return labelled;
+    }
+    return menus[0] || null;
+  }
+
+  function collectThinkingRadios(root) {
+    const candidates = Array.from(
+      root?.querySelectorAll?.('gem-menu-item[role="menuitemradio"], [role="menuitemradio"]') || []
+    );
+    const items = [];
+    for (const el of candidates) {
+      const level = classifyThinkingLevelItem(el);
+      if (level) items.push({ el, level });
+    }
+    return items;
+  }
+
+  function findThinkingSubmenuTrigger(menu) {
+    const items = Array.from(
+      menu?.querySelectorAll?.('[role="menuitem"][aria-haspopup], gem-menu-item[role="menuitem"], [role="menuitem"]') || []
+    );
+    return (
+      items.find((el) => {
+        const jslog = el.getAttribute?.('jslog') || '';
+        if (jslog.startsWith('323337;')) return true;
+        const txt = stripMaterialIconLigatures(el.innerText || el.textContent || '');
+        return /thinking\s*level|思考/i.test(txt);
+      }) || null
+    );
   }
 
   function ensureHighThinkingLevel() {
     if (!isAutoHighEnabled() || autoHighInFlight) return false;
     if (NON_CHAT_PATH_RE.test(location.pathname)) return false;
     if (Date.now() < autoHighNavSettleUntil) return false;
-    if (typeof isGenerating === 'function' && isGenerating()) return false;
+    if (isCurrentlyGenerating()) return false;
 
     const btn = findModePickerButton();
     if (!btn) return false;
     if (btn.disabled || btn.getAttribute?.('aria-disabled') === 'true') return false;
     if (btn.getAttribute?.('aria-expanded') === 'true') return false;
 
-    const { meta, workspaceMode, scopeKey } = getCurrentAutoHighScope(btn);
+    const { meta, convKey, workspaceMode, scopeKey } = getCurrentAutoHighScope(btn);
     if (workspaceMode === 'task') return false;
     if (meta.isAuto) return false;
     if (autoHighUserOverrides.has(scopeKey)) return false;
@@ -2600,7 +2937,7 @@
     if (autoHighDoneScopes.has(scopeKey)) return false;
 
     const now = Date.now();
-    if (now - autoHighLastAttemptAt < 500) return false;
+    if (now - autoHighLastAttemptAt < 450) return false;
     const tries = autoHighAttempts.get(scopeKey) || 0;
     if (tries >= 3) return false;
     autoHighAttempts.set(scopeKey, tries + 1);
@@ -2617,77 +2954,103 @@
       return false;
     }
 
-    setTimeout(() => {
-      let clickedHigh = false;
+    (async () => {
+      let outcome = 'retry';
       try {
-        const ctrlId = btn.getAttribute?.('aria-controls');
-        const menu =
-          (ctrlId && document.getElementById(ctrlId)) ||
-          document.querySelector?.('[data-test-id="gem-mode-menu"]') ||
-          document.querySelector?.('[role="menu"]');
+        const menu = await pollForValue(() => findRootModeMenu(btn), [40, 60, 80, 100]);
         if (menu) {
-          const pickHighFromMenu = (root) => {
-            const radios = Array.from(
-              root.querySelectorAll?.('gem-menu-item[role="menuitemradio"], [role="menuitemradio"]') || []
-            ).filter((el) => !el.hasAttribute?.('data-mode-id'));
-            const highItem = radios.find((el) => {
-              const label = (el.querySelector?.('.label')?.textContent || el.textContent || '').trim();
-              return /^(?:high|高)(?:\s|$)/i.test(label);
-            });
-            return { radios, highItem };
-          };
+          let thinkingItems = collectThinkingRadios(menu);
+          let highEntry = thinkingItems.find((x) => x.level === 'high') || null;
 
-          const { radios, highItem } = pickHighFromMenu(menu);
-          if (
-            highItem &&
-            highItem.getAttribute?.('aria-disabled') !== 'true' &&
-            highItem.getAttribute?.('aria-checked') !== 'true'
-          ) {
-            highItem.click?.();
-            clickedHigh = true;
-          } else if (radios.length === 0) {
-            // React/Base-UI: "Thinking level" may be a submenu trigger inside the mode menu
-            const subTrigger = Array.from(
-              menu.querySelectorAll?.('[role="menuitem"][aria-haspopup="menu"], [role="menuitem"]') || []
-            ).find((el) => /thinking\s*level|思考/i.test((el.textContent || '').trim()));
+          if (!highEntry) {
+            const subTrigger = findThinkingSubmenuTrigger(menu);
             if (subTrigger) {
-              subTrigger.click?.();
-              setTimeout(() => {
-                const subMenus = Array.from(document.querySelectorAll?.('[role="menu"]') || []).filter((m) => m !== menu);
-                for (const sm of subMenus) {
-                  const sub = pickHighFromMenu(sm);
-                  if (sub.highItem && sub.highItem.getAttribute?.('aria-disabled') !== 'true') {
-                    sub.highItem.click?.();
-                    clickedHigh = true;
-                    break;
+              const subText = stripMaterialIconLigatures(subTrigger.innerText || subTrigger.textContent || '');
+              if (/thinking\s*level\s+high\b|思考[^\n]*高/i.test(subText)) {
+                outcome = 'already_high';
+              } else {
+                subTrigger.click?.();
+                const findSubHigh = () => {
+                  const subMenus = Array.from(document.querySelectorAll?.('[role="menu"]') || []).filter(
+                    (m) => m !== menu
+                  );
+                  for (const sm of subMenus) {
+                    const subItems = collectThinkingRadios(sm);
+                    const hit = subItems.find((x) => x.level === 'high');
+                    if (hit) return hit;
                   }
+                  return null;
+                };
+
+                highEntry = await pollForValue(findSubHigh, [45, 65]);
+                if (!highEntry && subTrigger.getAttribute?.('aria-expanded') !== 'true') {
+                  if (typeof PointerEvent === 'function') {
+                    subTrigger.dispatchEvent?.(
+                      new PointerEvent('pointerenter', { bubbles: true, pointerType: 'mouse' })
+                    );
+                    subTrigger.dispatchEvent?.(
+                      new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' })
+                    );
+                  }
+                  if (typeof KeyboardEvent === 'function') {
+                    subTrigger.dispatchEvent?.(
+                      new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true })
+                    );
+                  }
+                  highEntry = await pollForValue(findSubHigh, [55, 80]);
                 }
-              }, 100);
+              }
             } else {
-              // Mode menu has no thinking-level options (e.g., Task mode): stop retrying for this scope
-              autoHighDoneScopes.add(scopeKey);
+              const modelOptions = Array.from(
+                menu.querySelectorAll?.('gem-menu-item[role="menuitemradio"], [role="menuitemradio"]') || []
+              ).filter(isModelOptionItem);
+              if (modelOptions.length > 0) {
+                outcome = 'no_thinking_menu';
+                const hasAutoOption = modelOptions.some((el) =>
+                  /^(?:auto|自动)\b/i.test(stripMaterialIconLigatures(el.innerText || el.textContent || ''))
+                );
+                if (!hasAutoOption && convKey && !isDraftConversationKey(convKey)) {
+                  detectedTaskConvs.add(convKey);
+                }
+              }
+            }
+          }
+
+          if (highEntry) {
+            const { el: highItem } = highEntry;
+            if (highItem.getAttribute?.('aria-checked') === 'true') {
+              outcome = 'already_high';
+            } else if (highItem.getAttribute?.('aria-disabled') === 'true') {
+              outcome = 'unsupported';
+            } else {
+              highItem.click?.();
+              outcome = 'clicked_high';
+              await waitMs(45);
             }
           }
         }
       } finally {
-        setTimeout(() => {
-          if (btn.getAttribute?.('aria-expanded') === 'true') {
-            closeActiveMenuOverlay();
-          }
-          document.documentElement?.classList?.remove('gxu-auto-thinking-stealth');
-          autoHighInFlight = false;
+        const liveBtn = findModePickerButton() || btn;
+        if (liveBtn.getAttribute?.('aria-expanded') === 'true') {
+          closeActiveMenuOverlay(liveBtn);
+          await waitMs(30);
+        }
+        document.documentElement?.classList?.remove('gxu-auto-thinking-stealth');
+        autoHighInFlight = false;
+        syncWorkspaceModeUI();
 
-          if (clickedHigh) {
-            const updatedMeta = extractModeButtonMeta(btn);
-            if (updatedMeta.isHigh) {
-              autoHighDoneScopes.add(scopeKey);
-            } else if ((autoHighAttempts.get(scopeKey) || 0) < 3) {
-              setTimeout(() => ensureHighThinkingLevel(), 600);
-            }
+        if (outcome === 'already_high' || outcome === 'unsupported' || outcome === 'no_thinking_menu') {
+          autoHighDoneScopes.add(scopeKey);
+        } else if (outcome === 'clicked_high') {
+          const updatedBtn = findModePickerButton() || btn;
+          if (extractModeButtonMeta(updatedBtn).isHigh) {
+            autoHighDoneScopes.add(scopeKey);
+          } else if ((autoHighAttempts.get(scopeKey) || 0) < 3) {
+            setTimeout(() => ensureHighThinkingLevel(), 500);
           }
-        }, 100);
+        }
       }
-    }, 140);
+    })();
 
     return true;
   }
@@ -2697,13 +3060,7 @@
   // ---------------------------------------------------------------------------
 
   function checkGenerationTransition() {
-    const stopControl =
-      document.querySelector('.send-button.stop') ||
-      document.querySelector('button[aria-label*="Stop" i]') ||
-      document.querySelector('button[aria-label*="停止"]') ||
-      document.querySelector('mat-icon[fonticon="stop"], [data-mat-icon-name="stop"]');
-
-    const nowGenerating = Boolean(stopControl);
+    const nowGenerating = Boolean(findStopControl());
     if (nowGenerating && !isGenerating) {
       isGenerating = true;
     } else if (!nowGenerating && isGenerating) {
@@ -2756,30 +3113,51 @@
   let syncScheduled = false;
   let lastHref = location.href;
 
+  function handleUrlTransitionIfNeeded() {
+    if (location.href === lastHref) return false;
+    const prevHref = lastHref;
+    const prevAccount = getAccountIndex(prevHref);
+    const prevConvKey = lastObservedConvKey;
+    const prevMode = lastObservedWorkspaceMode;
+    lastHref = location.href;
+
+    const nextConvKey = extractConversationKey();
+    if (
+      isDraftConversationKey(prevConvKey) &&
+      prevMode === 'task' &&
+      nextConvKey &&
+      !isDraftConversationKey(nextConvKey)
+    ) {
+      detectedTaskConvs.add(nextConvKey);
+    }
+
+    resetAutoHighForNavigation(450);
+
+    const nextAccount = getAccountIndex(lastHref);
+    if (nextAccount !== prevAccount) {
+      currentQuota = loadCachedQuota(nextAccount);
+      renderQuotaUI();
+      refreshQuota({ force: true });
+    }
+    return true;
+  }
+
   function scheduleUISync() {
     if (syncScheduled) return;
     syncScheduled = true;
     setTimeout(() => {
       syncScheduled = false;
+      const navigated = handleUrlTransitionIfNeeded();
       syncTheme();
       mountQuotaWidget();
+      syncWorkspaceModeUI();
       syncTimeline();
       syncMenuExportItem();
-      ensureHighThinkingLevel();
       checkGenerationTransition();
-      if (popoverOpen) positionPopover();
-
-      if (location.href !== lastHref) {
-        const prevAccount = getAccountIndex(lastHref);
-        lastHref = location.href;
-        resetAutoHighForNavigation(450);
-        const nextAccount = getAccountIndex(lastHref);
-        if (nextAccount !== prevAccount) {
-          currentQuota = loadCachedQuota(nextAccount);
-          renderQuotaUI();
-          refreshQuota({ force: true });
-        }
+      if (!navigated) {
+        ensureHighThinkingLevel();
       }
+      if (popoverOpen) positionPopover();
     }, 80);
   }
 
@@ -2791,6 +3169,7 @@
     currentQuota = loadCachedQuota(acct);
 
     mountQuotaWidget();
+    syncWorkspaceModeUI();
     renderQuotaUI();
     syncTimeline();
     ensureHighThinkingLevel();
@@ -2805,7 +3184,7 @@
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['class', 'aria-expanded', 'href'],
+      attributeFilter: ['class', 'aria-expanded', 'aria-selected', 'aria-pressed', 'aria-label', 'href'],
     });
 
     document.addEventListener(
@@ -2834,23 +3213,38 @@
         if (!e?.isTrusted) return;
         const target = e.target;
         const radio = target?.closest?.('gem-menu-item[role="menuitemradio"], [role="menuitemradio"]');
-        if (radio && !radio.hasAttribute?.('data-mode-id')) {
-          const btn = findModePickerButton();
-          if (btn) {
-            const { scopeKey } = getCurrentAutoHighScope(btn);
-            autoHighUserOverrides.add(scopeKey);
+        if (radio) {
+          if (isModelOptionItem(radio)) {
+            clearAutoHighForConv(extractConversationKey());
+            resetAutoHighForNavigation(220);
+            return;
           }
-          return;
+          const level = classifyThinkingLevelItem(radio);
+          if (level) {
+            const btn = findModePickerButton();
+            if (btn) {
+              const { scopeKey } = getCurrentAutoHighScope(btn);
+              if (level === 'high') {
+                autoHighUserOverrides.delete(scopeKey);
+                autoHighDoneScopes.add(scopeKey);
+              } else {
+                autoHighUserOverrides.add(scopeKey);
+                autoHighDoneScopes.add(scopeKey);
+              }
+            }
+            return;
+          }
         }
-        const seg = target?.closest?.('.gem-segmented-button-action');
-        if (seg && /^(?:chat|对话|聊天)$/i.test((seg.innerText || seg.textContent || '').trim())) {
-          for (const key of Array.from(autoHighDoneScopes)) {
-            if (key.startsWith('chat::new::')) autoHighDoneScopes.delete(key);
+
+        const switcher = target?.closest?.('.gem-segmented-button-action, [role="tab"]');
+        if (switcher) {
+          const kind = classifyDraftSwitcherItem(switcher);
+          if (kind === 'chat') {
+            clearAutoHighForConv(extractConversationKey());
+            resetAutoHighForNavigation(220);
+          } else if (kind === 'task') {
+            setTimeout(() => syncWorkspaceModeUI(), 80);
           }
-          for (const key of Array.from(autoHighAttempts.keys())) {
-            if (key.startsWith('chat::new::')) autoHighAttempts.delete(key);
-          }
-          resetAutoHighForNavigation(300);
         }
       },
       true
@@ -2894,6 +3288,8 @@
       syncMenuExportItem,
       ensureHighThinkingLevel,
       getWorkspaceMode,
+      classifyThinkingLevelItem,
+      isModelOptionItem,
     });
   }
 
