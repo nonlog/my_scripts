@@ -169,40 +169,134 @@ function createMiniDOM({
       for (const fn of fns) fn(evt);
     }
 
+    click() {
+      this.dispatch('click');
+    }
+
     getBoundingClientRect() {
       return this._rect;
     }
 
-    matchesSimple(sel) {
-      const s = sel.trim();
-      if (!s) return false;
-      if (s.startsWith('#')) return this.id === s.slice(1);
-      if (s.startsWith('.')) {
-        if (s === '.gxu-timeline-item[data-hovered="true"]') {
-          return this.classList.contains('gxu-timeline-item') && this.getAttribute('data-hovered') === 'true';
+    get parentNode() {
+      return this.parentElement;
+    }
+
+    get childNodes() {
+      if (this.children.length > 0) return this.children;
+      if (this.textContent) return [{ nodeType: 3, textContent: this.textContent, parentElement: this }];
+      return [];
+    }
+
+    cloneNode(deep = false) {
+      const copy = new MiniElement(this.tagName, this.namespaceURI);
+      copy.id = this.id;
+      copy.className = this.className;
+      copy.textContent = this.textContent;
+      for (const [k, v] of this.attributes.entries()) {
+        copy.attributes.set(k, v);
+      }
+      if (deep) {
+        for (const c of this.children) {
+          copy.appendChild(c.cloneNode ? c.cloneNode(true) : c);
         }
-        return s
-          .slice(1)
-          .split('.')
-          .every((c) => this.classList.contains(c));
       }
-      if (s === 'button') return this.tagName === 'BUTTON';
-      if (s === '[role="button"]') return this.getAttribute('role') === 'button';
-      if (s === 'bard-sidenav' || s === 'side-navigation-v2' || s === 'mat-sidenav') {
-        return this.tagName === s.toUpperCase();
+      return copy;
+    }
+
+    matchesCompound(compound) {
+      let s = compound.trim();
+      if (!s) return false;
+
+      const attrRe = /\[([A-Za-z0-9_:-]+)(?:([*^$]?=)"([^"]*)"|([*^$]?=)'([^']*)'|)?\]/g;
+      let attrMatch;
+      while ((attrMatch = attrRe.exec(s)) !== null) {
+        const attrName = attrMatch[1];
+        const op = attrMatch[2] || attrMatch[4] || '';
+        const expected = attrMatch[3] ?? attrMatch[5] ?? '';
+        const hasFlagI = false;
+        void hasFlagI;
+        const actual = this.getAttribute(attrName);
+        if (!op) {
+          if (actual === null) return false;
+        } else if (op === '=') {
+          if (actual !== expected) return false;
+        } else if (op === '*=') {
+          if (actual === null || !actual.includes(expected)) return false;
+        } else if (op === '^=') {
+          if (actual === null || !actual.startsWith(expected)) return false;
+        } else if (op === '$=') {
+          if (actual === null || !actual.endsWith(expected)) return false;
+        }
       }
-      if (s === 'user-query') return this.tagName === 'USER-QUERY';
-      if (s === '[data-message-author-role="user"]') {
-        return this.getAttribute('data-message-author-role') === 'user';
+
+      // Also handle case-insensitive attribute selector e.g. [aria-label*="Stop" i]
+      const attrCiRe = /\[([A-Za-z0-9_:-]+)([*^$]?=)"([^"]*)"\s+i\]/g;
+      let ciMatch;
+      while ((ciMatch = attrCiRe.exec(s)) !== null) {
+        const actual = (this.getAttribute(ciMatch[1]) || '').toLowerCase();
+        const expected = ciMatch[3].toLowerCase();
+        if (!this.hasAttribute(ciMatch[1])) return false;
+        if (ciMatch[2] === '*=' && !actual.includes(expected)) return false;
+        if (ciMatch[2] === '^=' && !actual.startsWith(expected)) return false;
+        if (ciMatch[2] === '=' && actual !== expected) return false;
       }
-      if (s === 'script[type="importmap"]' || s === 'script') {
-        return this.tagName === 'SCRIPT';
+
+      const stripped = s
+        .replace(/\[[^\]]+\]/g, '')
+        .trim();
+      if (!stripped || stripped === '*') return true;
+
+      const idMatch = stripped.match(/#([A-Za-z0-9_-]+)/);
+      if (idMatch && this.id !== idMatch[1]) return false;
+
+      const classMatches = Array.from(stripped.matchAll(/\.([A-Za-z0-9_-]+)/g)).map((m) => m[1]);
+      for (const cls of classMatches) {
+        if (!this.classList.contains(cls)) return false;
       }
-      return false;
+
+      const tagPart = stripped.replace(/#[A-Za-z0-9_-]+/g, '').replace(/\.[A-Za-z0-9_-]+/g, '').trim();
+      if (tagPart && this.tagName !== tagPart.toUpperCase()) return false;
+
+      return true;
+    }
+
+    matchesSimple(sel) {
+      const tokens = sel.trim().split(/\s+/).filter(Boolean);
+      if (tokens.length === 0) return false;
+      if (!this.matchesCompound(tokens[tokens.length - 1])) return false;
+      let cur = this.parentElement;
+      for (let i = tokens.length - 2; i >= 0; i--) {
+        while (cur && !cur.matchesCompound?.(tokens[i])) {
+          cur = cur.parentElement;
+        }
+        if (!cur) return false;
+        cur = cur.parentElement;
+      }
+      return true;
+    }
+
+    matches(selector) {
+      return String(selector || '')
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean)
+        .some((p) => this.matchesSimple(p));
+    }
+
+    closest(selector) {
+      let cur = this;
+      while (cur) {
+        if (cur.matches?.(selector)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
     }
 
     querySelectorAll(selector) {
-      const parts = selector.split(',').map((p) => p.trim());
+      const parts = String(selector || '')
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
       const out = [];
       const visit = (node) => {
         for (const child of node.children || []) {
@@ -387,9 +481,9 @@ function createMiniDOM({
   return { hookApi, document, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v1.3.2 uses English UI labels, matches metadata, disables child pointer-events, and avoids innerHTML', () => {
-  assert.match(scriptSource, /@version\s+1\.3\.2/);
-  assert.match(metaSource, /@version\s+1\.3\.2/);
+test('v1.3.3 uses English UI labels, matches metadata, disables child pointer-events, and avoids innerHTML', () => {
+  assert.match(scriptSource, /@version\s+1\.3\.3/);
+  assert.match(metaSource, /@version\s+1\.3\.3/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /Gemini 用量限额|5 小时限额|周限额|后重置/, 'UI labels must be English');
   assert.match(scriptSource, /\.gxu-avatar-quota\s+\*\s*\{[\s\S]*?pointer-events:\s*none;/);
@@ -703,4 +797,261 @@ test('auto-selects High thinking level once per conversation and model without f
   modeBtn.textContent = 'Neon';
   const secondTrigger = env.hookApi.ensureHighThinkingLevel();
   assert.equal(secondTrigger, false, 'respects manual override within same conversation/model');
+});
+
+test('supports React/Base-UI Island submenu Auto High (no data-mode-id, concatenated HighExtra thorough) and Chat vs Task tabs/Remy pills', async () => {
+  const env = createMiniDOM({
+    href: 'https://gemini.google.com/app',
+  });
+
+  // 1. React/Base-UI Conversation mode tablist (Chat vs Task)
+  const tablist = env.document.createElement('div');
+  tablist.setAttribute('role', 'tablist');
+  tablist.setAttribute('aria-label', 'Conversation mode');
+
+  const chatTab = env.document.createElement('button');
+  chatTab.setAttribute('role', 'tab');
+  chatTab.setAttribute('aria-selected', 'false');
+  chatTab.setAttribute('jslog', '370079;track:impression,generic_click');
+  chatTab.textContent = 'Chat';
+
+  const taskTab = env.document.createElement('button');
+  taskTab.setAttribute('role', 'tab');
+  taskTab.setAttribute('aria-selected', 'true');
+  taskTab.setAttribute('data-active', '');
+  taskTab.setAttribute('jslog', '370080;track:impression,generic_click');
+  taskTab.textContent = 'Task';
+
+  tablist.appendChild(chatTab);
+  tablist.appendChild(taskTab);
+  env.document.body.appendChild(tablist);
+
+  assert.equal(env.hookApi.getWorkspaceMode(), 'task', 'detects React/Base-UI Task tab');
+
+  // Mode button on Helium React/Base-UI ("Carbon keyboard_arrow_down", Selected model: Carbon)
+  const modeBtn = env.document.createElement('button');
+  modeBtn.id = 'base-ui-_r_7n_';
+  modeBtn.setAttribute('data-test-id', 'bard-mode-menu-button');
+  modeBtn.setAttribute('aria-label', 'Selected model: Carbon');
+  modeBtn.setAttribute('aria-expanded', 'false');
+  modeBtn.textContent = 'Carbon keyboard_arrow_down';
+  modeBtn._rect = { left: 1057, top: 333, right: 1156, bottom: 369, width: 99, height: 36 };
+  env.document.body.appendChild(modeBtn);
+
+  // In Task mode, Auto High must NOT trigger
+  assert.equal(env.hookApi.ensureHighThinkingLevel(), false, 'skips Auto High in Task mode');
+
+  // 2. Switch to Chat tab on /app
+  taskTab.setAttribute('aria-selected', 'false');
+  taskTab.removeAttribute('data-active');
+  chatTab.setAttribute('aria-selected', 'true');
+  chatTab.setAttribute('data-active', '');
+  assert.equal(env.hookApi.getWorkspaceMode(), 'chat', 'detects React/Base-UI Chat tab');
+
+  // Root menu has 4 model options WITHOUT data-mode-id (only data-test-id="bard-mode-option-*") + Thinking level submenu trigger
+  const rootMenu = env.document.createElement('div');
+  rootMenu.id = '_r_7l_';
+  rootMenu.setAttribute('role', 'menu');
+  rootMenu.setAttribute('aria-labelledby', 'base-ui-_r_7n_');
+
+  for (const [id, text, checked] of [
+    ['8c46e95b1a07cecc', 'Auto Adapts to your needs', 'false'],
+    ['56fdd199312815e2', 'Everyday help 4 Hydrogen', 'false'],
+    ['e6fa609c3fa255c0', 'Deeper analysis 4 Neon', 'false'],
+    ['95a4c0abcba24364', 'check_small Code & complex work 4 Carbon', 'true'],
+  ]) {
+    const opt = env.document.createElement('div');
+    opt.setAttribute('role', 'menuitemradio');
+    opt.setAttribute('data-test-id', `bard-mode-option-${id}`);
+    opt.setAttribute('aria-checked', checked);
+    opt.textContent = text;
+    rootMenu.appendChild(opt);
+  }
+
+  const subTrigger = env.document.createElement('div');
+  subTrigger.setAttribute('role', 'menuitem');
+  subTrigger.setAttribute('aria-haspopup', 'menu');
+  subTrigger.setAttribute('aria-expanded', 'false');
+  subTrigger.setAttribute('jslog', '323337;track:impression,generic_click');
+  subTrigger.textContent = 'Thinking level Low keyboard_arrow_right';
+  rootMenu.appendChild(subTrigger);
+
+  const subMenu = env.document.createElement('div');
+  subMenu.id = '_r_9h_';
+  subMenu.setAttribute('role', 'menu');
+  let highSubClicks = 0;
+  for (const [concatText, checked, isHigh] of [
+    ['check_smallLowFast and efficient', 'true', false],
+    ['MediumBalanced depth', 'false', false],
+    ['HighExtra thorough', 'false', true],
+  ]) {
+    const r = env.document.createElement('div');
+    r.setAttribute('role', 'menuitemradio');
+    r.setAttribute('aria-checked', checked);
+    r.textContent = concatText;
+    if (isHigh) {
+      r.addEventListener('click', () => {
+        highSubClicks += 1;
+        r.setAttribute('aria-checked', 'true');
+        modeBtn.setAttribute('aria-label', 'Selected model: Carbon High');
+        modeBtn.textContent = 'Carbon High keyboard_arrow_down';
+        modeBtn.setAttribute('aria-expanded', 'false');
+      });
+    }
+    subMenu.appendChild(r);
+  }
+
+  subTrigger.addEventListener('click', () => {
+    subTrigger.setAttribute('aria-expanded', 'true');
+    if (!subMenu.parentElement) env.document.body.appendChild(subMenu);
+  });
+
+  modeBtn.addEventListener('click', () => {
+    modeBtn.setAttribute('aria-expanded', 'true');
+    if (!rootMenu.parentElement) env.document.body.appendChild(rootMenu);
+  });
+
+  const started = env.hookApi.ensureHighThinkingLevel();
+  assert.equal(started, true, 'starts Auto High on React/Base-UI Chat');
+  await new Promise((r) => setTimeout(r, 260));
+  assert.equal(highSubClicks, 1, 'opens Thinking level submenu and clicks HighExtra thorough');
+  assert.equal(modeBtn.getAttribute('aria-label'), 'Selected model: Carbon High');
+});
+
+test('detects existing Task conversations via Remy VM/plan controls and excludes spark-thinking-steps from Markdown export', () => {
+  const env = createMiniDOM({
+    href: 'https://gemini.google.com/app/c919fcece40da601',
+  });
+
+  // Initially without Remy controls -> Chat
+  assert.equal(env.hookApi.getWorkspaceMode(), 'chat');
+
+  // Add Remy VM button ("computer Computer") as seen on React/Base-UI existing Task conversations
+  const vmBtn = env.document.createElement('button');
+  vmBtn.setAttribute('data-test-id', 'remy-vm-command-execution-button');
+  vmBtn.textContent = 'computer Computer';
+  vmBtn._rect = { left: 1253, top: 20, right: 1351, bottom: 44, width: 98, height: 24 };
+  env.document.body.appendChild(vmBtn);
+
+  assert.equal(env.hookApi.getWorkspaceMode(), 'task', 'detects existing Task via remy-vm-command-execution-button');
+
+  // Add React/Base-UI user turn + model response with spark-thinking-steps
+  const uq = env.document.createElement('section');
+  uq.setAttribute('data-test-id', 'user-query');
+  const promptContent = env.document.createElement('div');
+  promptContent.setAttribute('data-testid', 'user-prompt-content');
+  promptContent.textContent = 'Check build status';
+  const actions = env.document.createElement('div');
+  actions.setAttribute('data-testid', 'user-turn-actions');
+  actions.textContent = 'content_copy edit';
+  uq.appendChild(promptContent);
+  uq.appendChild(actions);
+  env.scroller.appendChild(uq);
+
+  const mr = env.document.createElement('section');
+  mr.setAttribute('data-test-id', 'model-response');
+  const sparkSteps = env.document.createElement('div');
+  sparkSteps.setAttribute('data-testid', 'spark-thinking-steps');
+  sparkSteps.textContent = 'buildExecutor Compiling your Android build outputs';
+  const bodyHost = env.document.createElement('div');
+  bodyHost.setAttribute('data-model-response-turn-id', 'r_123');
+  const p = env.document.createElement('p');
+  p.textContent = 'All builds passed cleanly.';
+  bodyHost.appendChild(p);
+  mr.appendChild(sparkSteps);
+  mr.appendChild(bodyHost);
+  env.scroller.appendChild(mr);
+
+  const md = env.hookApi.buildConversationMarkdown();
+  assert.match(md, /- Mode: Task/);
+  assert.match(md, /## User\n\nCheck build status/);
+  assert.match(md, /## Gemini\n\nAll builds passed cleanly\./);
+  assert.doesNotMatch(md, /buildExecutor/);
+  assert.doesNotMatch(md, /content_copy/);
+});
+
+test('re-applies Auto High when switching models while respecting trusted manual Low/Medium overrides', async () => {
+  const env = createMiniDOM({
+    href: 'https://gemini.google.com/app',
+  });
+
+  const modeBtn = env.document.createElement('button');
+  modeBtn.id = 'base-ui-mode-btn';
+  modeBtn.setAttribute('data-test-id', 'bard-mode-menu-button');
+  modeBtn.setAttribute('aria-label', 'Selected model: Carbon');
+  modeBtn.setAttribute('aria-expanded', 'false');
+  modeBtn.textContent = 'Carbon keyboard_arrow_down';
+  modeBtn._rect = { left: 1057, top: 333, right: 1156, bottom: 369, width: 99, height: 36 };
+  env.document.body.appendChild(modeBtn);
+
+  const rootMenu = env.document.createElement('div');
+  rootMenu.setAttribute('role', 'menu');
+  rootMenu.setAttribute('aria-labelledby', 'base-ui-mode-btn');
+
+  const neonOpt = env.document.createElement('div');
+  neonOpt.setAttribute('role', 'menuitemradio');
+  neonOpt.setAttribute('data-test-id', 'bard-mode-option-e6fa609c3fa255c0');
+  neonOpt.textContent = 'Deeper analysis 4 Neon';
+
+  const carbonOpt = env.document.createElement('div');
+  carbonOpt.setAttribute('role', 'menuitemradio');
+  carbonOpt.setAttribute('data-test-id', 'bard-mode-option-95a4c0abcba24364');
+  carbonOpt.textContent = 'Code & complex work 4 Carbon';
+
+  const lowRadio = env.document.createElement('div');
+  lowRadio.setAttribute('role', 'menuitemradio');
+  lowRadio.textContent = 'LowFast and efficient';
+
+  const highRadio = env.document.createElement('div');
+  highRadio.setAttribute('role', 'menuitemradio');
+  highRadio.textContent = 'HighExtra thorough';
+
+  let highClicks = 0;
+  let currentModel = 'Carbon';
+  highRadio.addEventListener('click', () => {
+    highClicks += 1;
+    highRadio.setAttribute('aria-checked', 'true');
+    lowRadio.setAttribute('aria-checked', 'false');
+    modeBtn.setAttribute('aria-label', `Selected model: ${currentModel} High`);
+    modeBtn.textContent = `${currentModel} High keyboard_arrow_down`;
+    modeBtn.setAttribute('aria-expanded', 'false');
+  });
+
+  rootMenu.appendChild(neonOpt);
+  rootMenu.appendChild(carbonOpt);
+  rootMenu.appendChild(lowRadio);
+  rootMenu.appendChild(highRadio);
+
+  modeBtn.addEventListener('click', () => {
+    modeBtn.setAttribute('aria-expanded', 'true');
+    if (!rootMenu.parentElement) env.document.body.appendChild(rootMenu);
+  });
+
+  // Initial Carbon (Low) -> Carbon High
+  assert.equal(env.hookApi.ensureHighThinkingLevel(), true);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(highClicks, 1);
+
+  // User manually clicks Low (isTrusted: true) -> sets Carbon back to Low and locks override
+  lowRadio.setAttribute('aria-checked', 'true');
+  highRadio.setAttribute('aria-checked', 'false');
+  modeBtn.setAttribute('aria-label', 'Selected model: Carbon');
+  modeBtn.textContent = 'Carbon keyboard_arrow_down';
+  env.document.dispatch('click', { target: lowRadio, isTrusted: true });
+
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(env.hookApi.ensureHighThinkingLevel(), false, 'manual Low override respected');
+  assert.equal(highClicks, 1);
+
+  // User switches model to Neon (isTrusted: true), which resets thinking level to Low -> Auto High upgrades Neon to High!
+  currentModel = 'Neon';
+  lowRadio.setAttribute('aria-checked', 'true');
+  highRadio.setAttribute('aria-checked', 'false');
+  modeBtn.setAttribute('aria-label', 'Selected model: Neon');
+  modeBtn.textContent = 'Neon keyboard_arrow_down';
+  env.document.dispatch('click', { target: neonOpt, isTrusted: true });
+
+  await new Promise((r) => setTimeout(r, 420));
+  assert.equal(highClicks, 2, 'switching model automatically upgrades new model to High');
+  assert.equal(modeBtn.getAttribute('aria-label'), 'Selected model: Neon High');
 });
