@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Usage & Timeline
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      1.2.5
+// @version      1.3.0
 // @description  Show 5-hour and weekly usage quotas beside the Gemini Web sidebar profile, plus a Codex-style right-side turn timeline.
 // @homepage     https://github.com/nonlog/my_scripts
 // @supportURL   https://github.com/nonlog/my_scripts/issues
@@ -66,6 +66,7 @@
   const STORAGE_KEYS = {
     sig: 'gxu_ut_query_sig_v1',
     mode: 'gxu_ut_display_mode_v1', // 'used' | 'remaining'
+    autoHigh: 'gxu_ut_auto_high_thinking_v1', // '1' | '0'
     cachePrefix: 'gxu_ut_quota_cache_v1_',
     bookmarksPrefix: 'gxu_ut_bookmarks_v1_',
   };
@@ -910,6 +911,34 @@
       .gxu-icon-btn[data-exported="true"] {
         color: var(--gxu-accent-5h);
       }
+
+      html.gxu-auto-thinking-stealth .cdk-overlay-container {
+        opacity: 0 !important;
+        pointer-events: none !important;
+      }
+
+      .gxu-pop-toggle {
+        border: 1px solid var(--gxu-border);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--gxu-text-secondary);
+        font-family: var(--gxu-font);
+        font-size: 11px;
+        font-weight: 500;
+        padding: 2px 8px;
+        cursor: pointer;
+        transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+      }
+
+      .gxu-pop-toggle:hover {
+        background: var(--gxu-surface-hover);
+        color: var(--gxu-text-primary);
+      }
+
+      .gxu-pop-toggle[data-enabled="true"] {
+        color: var(--gxu-accent-5h);
+        border-color: var(--gxu-accent-5h);
+      }
     `;
     (document.head || document.documentElement).appendChild(style);
   }
@@ -1219,6 +1248,14 @@
     const popWkRem = h('span', { id: 'gxu-pop-wk-rem', textContent: '' });
 
     const popUpdated = h('span', { id: 'gxu-pop-updated', textContent: 'Syncing…' });
+    const autoHighBtn = h('button', {
+      type: 'button',
+      className: 'gxu-pop-toggle',
+      id: 'gxu-auto-high-btn',
+      'data-enabled': isAutoHighEnabled() ? 'true' : 'false',
+      title: 'Automatically switch model thinking level to High',
+      textContent: isAutoHighEnabled() ? 'Auto High: ON' : 'Auto High: OFF',
+    });
 
     popoverEl = h('div', { className: 'gxu-quota-popover', id: 'gxu-quota-popover' }, [
       h('div', { className: 'gxu-pop-header' }, [
@@ -1243,7 +1280,7 @@
       ]),
       h('div', { className: 'gxu-pop-footer' }, [
         popUpdated,
-        h('span', { textContent: 'Auto-refreshes after replies' }),
+        autoHighBtn,
       ]),
     ]);
 
@@ -1265,6 +1302,7 @@
       popWkRem,
       popUpdated,
       exportBtn,
+      autoHighBtn,
     };
 
     const swallowPress = (e) => {
@@ -1308,6 +1346,18 @@
     exportBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       exportConversationMarkdown();
+    });
+
+    autoHighBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const next = !isAutoHighEnabled();
+      setAutoHighEnabled(next);
+      autoHighBtn.setAttribute('data-enabled', next ? 'true' : 'false');
+      autoHighBtn.textContent = next ? 'Auto High: ON' : 'Auto High: OFF';
+      if (next) {
+        autoHighDoneScopes.clear();
+        ensureHighThinkingLevel();
+      }
     });
 
     const closeOnOutsidePress = (e) => {
@@ -2424,6 +2474,116 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Auto High Thinking Level
+  // ---------------------------------------------------------------------------
+
+  const autoHighDoneScopes = new Set();
+  let autoHighInFlight = false;
+
+  function isAutoHighEnabled() {
+    const raw = storageGet(STORAGE_KEYS.autoHigh, '1');
+    return raw !== '0' && raw !== 'false';
+  }
+
+  function setAutoHighEnabled(enabled) {
+    storageSet(STORAGE_KEYS.autoHigh, enabled ? '1' : '0');
+  }
+
+  function extractModeButtonMeta(btn) {
+    const aria = (btn.getAttribute?.('aria-label') || '').trim();
+    const text = (btn.innerText || btn.textContent || '').trim().replace(/\s+/g, ' ');
+    const combined = `${text} ${aria}`;
+    const isAuto = /\bauto\b|自动/i.test(combined);
+    const isHigh = /\bhigh\b|(?:^|\s)高(?:$|\s)/i.test(combined);
+    const modelBase = text
+      .replace(/\b(?:low|medium|high|keyboard_arrow_down|expand_more)\b/gi, '')
+      .replace(/[低中高]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim() || aria;
+    return { aria, text, isAuto, isHigh, modelBase };
+  }
+
+  function findModePickerButton() {
+    const btns = Array.from(document.querySelectorAll?.('[data-test-id="bard-mode-menu-button"]') || []);
+    for (const btn of btns) {
+      if (!btn.getBoundingClientRect) return btn;
+      const r = btn.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return btn;
+    }
+    return null;
+  }
+
+  function ensureHighThinkingLevel() {
+    if (!isAutoHighEnabled() || autoHighInFlight) return false;
+    if (NON_CHAT_PATH_RE.test(location.pathname)) return false;
+    if (typeof isGenerating === 'function' && isGenerating()) return false;
+
+    const btn = findModePickerButton();
+    if (!btn) return false;
+    if (btn.disabled || btn.getAttribute?.('aria-disabled') === 'true') return false;
+    if (btn.getAttribute?.('aria-expanded') === 'true') return false;
+
+    const meta = extractModeButtonMeta(btn);
+    if (meta.isAuto) return false;
+
+    const convKey = extractConversationKey() || 'new';
+    const scopeKey = `${convKey}::${meta.modelBase}`;
+    if (meta.isHigh) {
+      autoHighDoneScopes.add(scopeKey);
+      return false;
+    }
+    if (autoHighDoneScopes.has(scopeKey)) return false;
+
+    autoHighInFlight = true;
+    autoHighDoneScopes.add(scopeKey);
+    document.documentElement?.classList?.add('gxu-auto-thinking-stealth');
+
+    try {
+      btn.click?.();
+    } catch {
+      document.documentElement?.classList?.remove('gxu-auto-thinking-stealth');
+      autoHighInFlight = false;
+      return false;
+    }
+
+    setTimeout(() => {
+      try {
+        const ctrlId = btn.getAttribute?.('aria-controls');
+        const menu =
+          (ctrlId && document.getElementById(ctrlId)) ||
+          document.querySelector?.('[data-test-id="gem-mode-menu"]') ||
+          document.querySelector?.('[role="menu"]');
+        if (menu) {
+          const radios = Array.from(
+            menu.querySelectorAll?.('gem-menu-item[role="menuitemradio"], [role="menuitemradio"]') || []
+          ).filter((el) => !el.hasAttribute?.('data-mode-id'));
+          const highItem = radios.find((el) => {
+            const label = (el.querySelector?.('.label')?.textContent || el.textContent || '').trim();
+            return /^(?:high|高)(?:\s|$)/i.test(label);
+          });
+          if (
+            highItem &&
+            highItem.getAttribute?.('aria-disabled') !== 'true' &&
+            highItem.getAttribute?.('aria-checked') !== 'true'
+          ) {
+            highItem.click?.();
+          }
+        }
+      } finally {
+        setTimeout(() => {
+          if (btn.getAttribute?.('aria-expanded') === 'true') {
+            closeActiveMenuOverlay();
+          }
+          document.documentElement?.classList?.remove('gxu-auto-thinking-stealth');
+          autoHighInFlight = false;
+        }, 80);
+      }
+    }, 120);
+
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
   // Generation Completion Watcher & Lifecycle Orchestration
   // ---------------------------------------------------------------------------
 
@@ -2496,6 +2656,7 @@
       mountQuotaWidget();
       syncTimeline();
       syncMenuExportItem();
+      ensureHighThinkingLevel();
       checkGenerationTransition();
       if (popoverOpen) positionPopover();
 
@@ -2522,6 +2683,7 @@
     mountQuotaWidget();
     renderQuotaUI();
     syncTimeline();
+    ensureHighThinkingLevel();
     refreshQuota({ force: false });
 
     const observer = new MutationObserver((mutations) => {
@@ -2592,6 +2754,7 @@
       buildConversationMarkdown,
       exportConversationMarkdown,
       syncMenuExportItem,
+      ensureHighThinkingLevel,
     });
   }
 
