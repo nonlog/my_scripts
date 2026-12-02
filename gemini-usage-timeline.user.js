@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Usage & Timeline
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      1.3.1
+// @version      1.3.2
 // @description  Show 5-hour and weekly usage quotas beside the Gemini Web sidebar profile, plus a Codex-style right-side turn timeline.
 // @homepage     https://github.com/nonlog/my_scripts
 // @supportURL   https://github.com/nonlog/my_scripts/issues
@@ -75,10 +75,10 @@
   const POLL_INTERVAL_MS = 3 * 60 * 1000;
   const STYLE_ID = 'gxu-usage-timeline-style';
 
-  const USER_TURN_SELECTOR = 'user-query, .user-query-container, [data-message-author-role="user"]';
+  const USER_TURN_SELECTOR = 'user-query, [data-test-id="user-query"], .user-query-container, [data-message-author-role="user"]';
   const USER_ATTACHMENT_SELECTOR =
     'user-query-file-carousel, user-query-file-preview, .query-file-preview, .preview-image-button, img, video, audio, canvas, [data-test-id*="file-preview"], [data-test-id*="attachment"]';
-  const MODEL_RESPONSE_SELECTOR = 'model-response, .model-response, response-container, [data-message-author-role="model"]';
+  const MODEL_RESPONSE_SELECTOR = 'model-response, [data-test-id="model-response"], .model-response, response-container, [data-message-author-role="model"]';
   const EXCLUDED_RESPONSE_SELECTOR = [
     'model-thoughts',
     '.thoughts-container',
@@ -341,7 +341,7 @@
       }
     }
 
-    const bubble = turnEl.querySelector?.('.user-query-bubble-with-background, .query-text, .user-query-text') || turnEl;
+    const bubble = turnEl.querySelector?.('[data-testid="user-prompt-bubble"], .user-query-bubble-with-background, .query-text, .user-query-text') || turnEl;
     const cloneText = (bubble.innerText || bubble.textContent || '').trim();
     return { ...cleanPromptLines(cloneText), raw: cloneText };
   }
@@ -912,7 +912,8 @@
         color: var(--gxu-accent-5h);
       }
 
-      html.gxu-auto-thinking-stealth .cdk-overlay-container {
+      html.gxu-auto-thinking-stealth .cdk-overlay-container,
+      html.gxu-auto-thinking-stealth [data-base-ui-portal] {
         opacity: 0 !important;
         pointer-events: none !important;
       }
@@ -2416,16 +2417,26 @@
           labelEl.textContent = 'Export Markdown';
         } else {
           const walker = typeof document.createTreeWalker === 'function' ? document.createTreeWalker(itemBtn, 4) : null;
-          let replaced = false;
+          const textNodes = [];
           while (walker?.nextNode?.()) {
             const n = walker.currentNode;
-            if (!n.parentElement?.closest?.('mat-icon') && (n.textContent || '').trim()) {
-              n.textContent = 'Export Markdown';
-              replaced = true;
-              break;
-            }
+            if (n.parentElement?.closest?.('mat-icon')) continue;
+            const t = (n.textContent || '').trim();
+            if (t) textNodes.push({ node: n, text: t, hidden: Boolean(n.parentElement?.closest?.('[aria-hidden="true"]')) });
           }
-          if (!replaced) itemBtn.textContent = 'Export Markdown';
+          // Prefer visible non-ligature label node (e.g. "Download PDF"), and normalize icon ligature to "download"
+          const iconLigatureNode = textNodes.find((x) => x.hidden || /^[a-z][a-z0-9_]*$/.test(x.text));
+          if (iconLigatureNode && templateItem !== downloadPdfItem) {
+            iconLigatureNode.node.textContent = 'download';
+          }
+          const labelNode =
+            textNodes.find((x) => !x.hidden && !/^[a-z][a-z0-9_]*$/.test(x.text)) ||
+            textNodes[textNodes.length - 1];
+          if (labelNode) {
+            labelNode.node.textContent = 'Export Markdown';
+          } else {
+            itemBtn.textContent = 'Export Markdown';
+          }
         }
       } else {
         const icon = svg(
@@ -2615,13 +2626,18 @@
           document.querySelector?.('[data-test-id="gem-mode-menu"]') ||
           document.querySelector?.('[role="menu"]');
         if (menu) {
-          const radios = Array.from(
-            menu.querySelectorAll?.('gem-menu-item[role="menuitemradio"], [role="menuitemradio"]') || []
-          ).filter((el) => !el.hasAttribute?.('data-mode-id'));
-          const highItem = radios.find((el) => {
-            const label = (el.querySelector?.('.label')?.textContent || el.textContent || '').trim();
-            return /^(?:high|高)(?:\s|$)/i.test(label);
-          });
+          const pickHighFromMenu = (root) => {
+            const radios = Array.from(
+              root.querySelectorAll?.('gem-menu-item[role="menuitemradio"], [role="menuitemradio"]') || []
+            ).filter((el) => !el.hasAttribute?.('data-mode-id'));
+            const highItem = radios.find((el) => {
+              const label = (el.querySelector?.('.label')?.textContent || el.textContent || '').trim();
+              return /^(?:high|高)(?:\s|$)/i.test(label);
+            });
+            return { radios, highItem };
+          };
+
+          const { radios, highItem } = pickHighFromMenu(menu);
           if (
             highItem &&
             highItem.getAttribute?.('aria-disabled') !== 'true' &&
@@ -2630,8 +2646,27 @@
             highItem.click?.();
             clickedHigh = true;
           } else if (radios.length === 0) {
-            // Mode menu has no thinking-level options (e.g., Task mode): stop retrying for this scope
-            autoHighDoneScopes.add(scopeKey);
+            // React/Base-UI: "Thinking level" may be a submenu trigger inside the mode menu
+            const subTrigger = Array.from(
+              menu.querySelectorAll?.('[role="menuitem"][aria-haspopup="menu"], [role="menuitem"]') || []
+            ).find((el) => /thinking\s*level|思考/i.test((el.textContent || '').trim()));
+            if (subTrigger) {
+              subTrigger.click?.();
+              setTimeout(() => {
+                const subMenus = Array.from(document.querySelectorAll?.('[role="menu"]') || []).filter((m) => m !== menu);
+                for (const sm of subMenus) {
+                  const sub = pickHighFromMenu(sm);
+                  if (sub.highItem && sub.highItem.getAttribute?.('aria-disabled') !== 'true') {
+                    sub.highItem.click?.();
+                    clickedHigh = true;
+                    break;
+                  }
+                }
+              }, 100);
+            } else {
+              // Mode menu has no thinking-level options (e.g., Task mode): stop retrying for this scope
+              autoHighDoneScopes.add(scopeKey);
+            }
           }
         }
       } finally {
