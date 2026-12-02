@@ -2481,12 +2481,12 @@
   let autoHighInFlight = false;
 
   function isAutoHighEnabled() {
-    const raw = storageGet(STORAGE_KEYS.autoHigh, '1');
+    const raw = safeGetStorage(STORAGE_KEYS.autoHigh);
     return raw !== '0' && raw !== 'false';
   }
 
   function setAutoHighEnabled(enabled) {
-    storageSet(STORAGE_KEYS.autoHigh, enabled ? '1' : '0');
+    safeSetStorage(STORAGE_KEYS.autoHigh, enabled ? '1' : '0');
   }
 
   function extractModeButtonMeta(btn) {
