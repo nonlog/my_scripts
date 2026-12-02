@@ -387,9 +387,9 @@ function createMiniDOM({
   return { hookApi, document, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v1.2.5 uses English UI labels, matches metadata, disables child pointer-events, and avoids innerHTML', () => {
-  assert.match(scriptSource, /@version\s+1\.2\.5/);
-  assert.match(metaSource, /@version\s+1\.2\.5/);
+test('v1.3.0 uses English UI labels, matches metadata, disables child pointer-events, and avoids innerHTML', () => {
+  assert.match(scriptSource, /@version\s+1\.3\.0/);
+  assert.match(metaSource, /@version\s+1\.3\.0/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /Gemini 用量限额|5 小时限额|周限额|后重置/, 'UI labels must be English');
   assert.match(scriptSource, /\.gxu-avatar-quota\s+\*\s*\{[\s\S]*?pointer-events:\s*none;/);
@@ -646,4 +646,61 @@ test('skips hollow agent/system user-query shells while keeping genuine attachme
   const rail = env.document.getElementById('gxu-timeline-rail');
   const items = rail.querySelectorAll('.gxu-timeline-item');
   assert.equal(items.length, 2, 'hollow shell skipped, text turn + real attachment turn kept');
+});
+
+test('auto-selects High thinking level once per conversation and model without fighting manual overrides', async () => {
+  const env = createMiniDOM({
+    turns: [{ id: 'q1', top: 120, lines: ['Hello'] }],
+  });
+
+  const modeBtn = env.document.createElement('button');
+  modeBtn.setAttribute('data-test-id', 'bard-mode-menu-button');
+  modeBtn.setAttribute('aria-label', 'Open mode picker, currently Neon');
+  modeBtn.setAttribute('aria-expanded', 'false');
+  modeBtn.setAttribute('aria-controls', 'ng-menu-test-1');
+  modeBtn.textContent = 'Neon';
+  modeBtn._rect = { left: 1065, top: 319, right: 1161, bottom: 359, width: 96, height: 40 };
+
+  const menu = env.document.createElement('gem-menu');
+  menu.id = 'ng-menu-test-1';
+  menu.setAttribute('data-test-id', 'gem-mode-menu');
+  menu.setAttribute('role', 'menu');
+
+  let highClicks = 0;
+  for (const [label, checked] of [['Low', 'true'], ['Medium', 'false'], ['High', 'false']]) {
+    const item = env.document.createElement('gem-menu-item');
+    item.setAttribute('role', 'menuitemradio');
+    item.setAttribute('aria-checked', checked);
+    const lbl = env.document.createElement('span');
+    lbl.className = 'label';
+    lbl.textContent = label;
+    item.appendChild(lbl);
+    if (label === 'High') {
+      item.addEventListener('click', () => {
+        highClicks += 1;
+        item.setAttribute('aria-checked', 'true');
+        modeBtn.setAttribute('aria-label', 'Open mode picker, currently Neon High');
+        modeBtn.textContent = 'Neon High';
+        modeBtn.setAttribute('aria-expanded', 'false');
+      });
+    }
+    menu.appendChild(item);
+  }
+
+  modeBtn.addEventListener('click', () => {
+    modeBtn.setAttribute('aria-expanded', 'true');
+    if (!menu.parentNode) env.document.body.appendChild(menu);
+  });
+  env.document.body.appendChild(modeBtn);
+
+  const triggered = env.hookApi.ensureHighThinkingLevel();
+  assert.equal(triggered, true);
+  await new Promise((r) => setTimeout(r, 260));
+  assert.equal(highClicks, 1, 'High option clicked once');
+
+  // If user manually switches back to Low in the same conversation & model, should NOT fight them
+  modeBtn.setAttribute('aria-label', 'Open mode picker, currently Neon');
+  modeBtn.textContent = 'Neon';
+  const secondTrigger = env.hookApi.ensureHighThinkingLevel();
+  assert.equal(secondTrigger, false, 'respects manual override within same conversation/model');
 });
