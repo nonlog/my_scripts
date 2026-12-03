@@ -481,9 +481,9 @@ function createMiniDOM({
   return { hookApi, document, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v1.3.3 uses English UI labels, matches metadata, disables child pointer-events, and avoids innerHTML', () => {
-  assert.match(scriptSource, /@version\s+1\.3\.3/);
-  assert.match(metaSource, /@version\s+1\.3\.3/);
+test('v1.4.0 uses English UI labels, matches metadata, disables child pointer-events, and avoids innerHTML', () => {
+  assert.match(scriptSource, /@version\s+1\.4\.0/);
+  assert.match(metaSource, /@version\s+1\.4\.0/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /Gemini 用量限额|5 小时限额|周限额|后重置/, 'UI labels must be English');
   assert.match(scriptSource, /\.gxu-avatar-quota\s+\*\s*\{[\s\S]*?pointer-events:\s*none;/);
@@ -1054,4 +1054,86 @@ test('re-applies Auto High when switching models while respecting trusted manual
   await new Promise((r) => setTimeout(r, 420));
   assert.equal(highClicks, 2, 'switching model automatically upgrades new model to High');
   assert.equal(modeBtn.getAttribute('aria-label'), 'Selected model: Neon High');
+});
+
+test('mounts Sidebar Projects above conversations on React/Base-UI, supports CRUD/move semantics, menu injection, dots, and JSON export/import', () => {
+  const env = createMiniDOM({
+    href: 'https://gemini.google.com/app/c919fcece40da601',
+  });
+
+  // Build React/Base-UI Island sidebar structure
+  const aside = env.document.createElement('aside');
+  aside.setAttribute('data-test-id', 'side-nav');
+  aside._rect = { left: 0, top: 0, right: 288, bottom: 800, width: 288, height: 800 };
+
+  const nav = env.document.createElement('nav');
+  nav.setAttribute('aria-label', 'Navigation');
+  const scrollBody = env.document.createElement('div');
+  const allWrap = env.document.createElement('div');
+  const allSection = env.document.createElement('section');
+
+  const convRow = env.document.createElement('div');
+  convRow.setAttribute('data-test-id', 'conversation');
+  const convLink = env.document.createElement('a');
+  convLink.setAttribute('href', '/app/c919fcece40da601');
+  convLink.setAttribute('data-conversation-id', 'c_c919fcece40da601');
+  convLink.textContent = 'Conduit 项目阶段四修复';
+  convRow.appendChild(convLink);
+  allSection.appendChild(convRow);
+  allWrap.appendChild(allSection);
+  scrollBody.appendChild(allWrap);
+  nav.appendChild(scrollBody);
+  aside.appendChild(nav);
+  env.document.body.appendChild(aside);
+
+  assert.equal(env.hookApi.mountProjectsSection(), true, 'mounts Projects section');
+  const projSection = env.document.getElementById('gxu-projects-section');
+  assert.ok(projSection, 'Projects section created');
+  assert.equal(projSection.parentElement, scrollBody, 'inserted into sidebar scroll container');
+  assert.equal(projSection.nextElementSibling, allWrap, 'positioned directly above All conversations section');
+
+  // Create two projects and assign conversation (move semantics)
+  const p1 = env.hookApi.createProject('Conduit', '#4c8df6');
+  const p2 = env.hookApi.createProject('VPS', '#34a853');
+  assert.ok(p1 && p2);
+
+  env.hookApi.assignConversationToProject(p1.id, {
+    convId: 'c919fcece40da601',
+    title: 'Conduit 项目阶段四修复',
+  });
+  assert.equal(env.hookApi.findProjectByConversation('c919fcece40da601')?.id, p1.id);
+  assert.ok(convLink.querySelector('.gxu-conv-project-dot'), 'renders project color dot on native sidebar link');
+
+  // Moving to p2 automatically removes from p1
+  env.hookApi.assignConversationToProject(p2.id, {
+    convId: 'c919fcece40da601',
+    title: 'Conduit 项目阶段四修复',
+  });
+  assert.equal(env.hookApi.findProjectByConversation('c919fcece40da601')?.id, p2.id);
+
+  // Inject "Project: VPS" into sidebar conversation menu
+  env.document.dispatch('pointerdown', { target: convRow });
+  const sidebarMenu = env.document.createElement('div');
+  sidebarMenu.setAttribute('role', 'menu');
+  sidebarMenu._rect = { left: 252, top: 435, right: 444, bottom: 592, width: 192, height: 157 };
+  for (const label of ['Share', 'Pin', 'Rename', 'Delete']) {
+    const item = env.document.createElement('div');
+    item.setAttribute('role', 'menuitem');
+    item.textContent = label;
+    sidebarMenu.appendChild(item);
+  }
+  env.document.body.appendChild(sidebarMenu);
+
+  env.hookApi.syncMenuProjectItem();
+  const injected = sidebarMenu.querySelector('#gxu-menu-project-item');
+  assert.ok(injected, 'Move to Project item injected into sidebar conversation menu');
+  assert.match(injected.textContent, /Project: VPS/);
+
+  // Export & re-import JSON backup after deleting projects
+  const exported = env.hookApi.exportProjectsJson();
+  env.hookApi.deleteProject(p1.id);
+  env.hookApi.deleteProject(p2.id);
+  assert.equal(env.hookApi.findProjectByConversation('c919fcece40da601'), null);
+  assert.equal(env.hookApi.importProjectsJson(exported), true);
+  assert.equal(env.hookApi.findProjectByConversation('c919fcece40da601')?.name, 'VPS');
 });
