@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Usage & Timeline
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      1.4.0
+// @version      1.4.1
 // @description  Show 5-hour and weekly usage quotas beside the Gemini Web sidebar profile, organize conversations into sidebar Projects, export Markdown, auto-select High thinking level in Chat mode, and navigate via a right-side turn timeline.
 // @homepage     https://github.com/nonlog/my_scripts
 // @supportURL   https://github.com/nonlog/my_scripts/issues
@@ -1267,14 +1267,29 @@
         opacity: 1;
       }
 
+      [data-gxu-dot-host="true"] {
+        position: relative !important;
+      }
+
       .gxu-conv-project-dot {
-        display: inline-block;
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        margin-right: 6px;
+        position: absolute;
+        left: 3px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 3px;
+        height: 14px;
+        border-radius: 999px;
+        pointer-events: none;
+        z-index: 1;
+      }
+
+      .gxu-submenu-arrow {
+        margin-left: auto;
+        padding-left: 8px;
+        display: inline-flex;
+        align-items: center;
+        color: var(--gxu-text-muted);
         flex: 0 0 auto;
-        vertical-align: middle;
         pointer-events: none;
       }
 
@@ -3968,20 +3983,62 @@
     return false;
   }
 
+  let projectSubmenuCloseTimer = null;
+  let projectSubmenuHostMenu = null;
+
+  function cancelProjectSubmenuClose() {
+    if (projectSubmenuCloseTimer) {
+      clearTimeout(projectSubmenuCloseTimer);
+      projectSubmenuCloseTimer = null;
+    }
+  }
+
+  function scheduleProjectSubmenuClose(delayMs = 180) {
+    cancelProjectSubmenuClose();
+    projectSubmenuCloseTimer = setTimeout(() => {
+      projectSubmenuCloseTimer = null;
+      if (projectPickerEl?.getAttribute('data-submenu') === 'true') {
+        projectPickerEl.setAttribute('data-open', 'false');
+        projectPickerEl.removeAttribute('data-submenu');
+        projectSubmenuHostMenu = null;
+      }
+    }, delayMs);
+  }
+
   function closeProjectPopups() {
-    if (projectPickerEl) projectPickerEl.setAttribute('data-open', 'false');
+    cancelProjectSubmenuClose();
+    projectSubmenuHostMenu = null;
+    if (projectPickerEl) {
+      projectPickerEl.setAttribute('data-open', 'false');
+      projectPickerEl.removeAttribute('data-submenu');
+    }
     if (projectActionsMenuEl) projectActionsMenuEl.setAttribute('data-open', 'false');
   }
 
-  function positionFloatingMenu(menuEl, anchorRect) {
+  function positionFloatingMenu(menuEl, anchorRect, placement = 'below') {
     if (!menuEl) return;
     const w = menuEl.offsetWidth || 224;
     const hPx = menuEl.offsetHeight || 180;
+    const vw = window.innerWidth || 1200;
+    const vh = window.innerHeight || 800;
+
+    if (placement === 'submenu' && anchorRect) {
+      const rightCandidate = anchorRect.right + 4;
+      const leftCandidate = anchorRect.left - w - 4;
+      const left = rightCandidate + w <= vw - 12
+        ? Math.round(rightCandidate)
+        : Math.max(12, Math.round(leftCandidate >= 12 ? leftCandidate : vw - w - 12));
+      const top = Math.max(12, Math.min(vh - hPx - 12, Math.round(anchorRect.top - 6)));
+      menuEl.style.left = `${left}px`;
+      menuEl.style.top = `${top}px`;
+      return;
+    }
+
     const left = Math.round(
-      Math.max(12, Math.min(anchorRect ? anchorRect.left : 220, (window.innerWidth || 1200) - w - 12))
+      Math.max(12, Math.min(anchorRect ? anchorRect.left : 220, vw - w - 12))
     );
     let top = Math.round(anchorRect ? anchorRect.bottom + 6 : 160);
-    if (top + hPx > (window.innerHeight || 800) - 12) {
+    if (top + hPx > vh - 12) {
       top = Math.max(12, Math.round((anchorRect ? anchorRect.top : 200) - hPx - 6));
     }
     menuEl.style.left = `${left}px`;
@@ -3997,6 +4054,12 @@
       });
       projectPickerEl.addEventListener('pointerdown', (e) => e.stopPropagation());
       projectPickerEl.addEventListener('click', (e) => e.stopPropagation());
+      projectPickerEl.addEventListener('mouseenter', () => cancelProjectSubmenuClose());
+      projectPickerEl.addEventListener('mouseleave', () => {
+        if (projectPickerEl.getAttribute('data-submenu') === 'true') {
+          scheduleProjectSubmenuClose(180);
+        }
+      });
     }
     if (!projectActionsMenuEl) {
       projectActionsMenuEl = h('div', {
@@ -4117,18 +4180,29 @@
     }, 20);
   }
 
-  function openProjectPickerForConversation(convInfo, anchorRect) {
+  function openProjectPickerForConversation(convInfo, anchorRect, { submenu = false, hostMenu = null } = {}) {
     if (!convInfo?.convId) return;
     ensureProjectFloatingDOM();
-    closeProjectPopups();
+    cancelProjectSubmenuClose();
+    if (!submenu) closeProjectPopups();
+    else if (projectActionsMenuEl) projectActionsMenuEl.setAttribute('data-open', 'false');
+
+    projectSubmenuHostMenu = submenu ? hostMenu : null;
     clearChildren(projectPickerEl);
 
     const state = ensureProjectStateLoaded();
     const currentProj = findProjectByConversation(convInfo.convId);
 
-    projectPickerEl.appendChild(
-      h('div', { className: 'gxu-fm-head', textContent: `Move "${convInfo.title}"` })
-    );
+    const finishSelection = () => {
+      closeProjectPopups();
+      if (submenu) closeActiveMenuOverlay();
+    };
+
+    if (!submenu) {
+      projectPickerEl.appendChild(
+        h('div', { className: 'gxu-fm-head', textContent: `Move "${convInfo.title}"` })
+      );
+    }
 
     if (state.projects.length === 0) {
       projectPickerEl.appendChild(
@@ -4142,13 +4216,14 @@
           h('span', { className: 'gxu-fm-label', textContent: proj.name }),
           isMember ? h('span', { className: 'gxu-fm-check', textContent: '✓' }) : null,
         ]);
-        itemBtn.addEventListener('click', () => {
+        itemBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
           if (isMember) {
             removeConversationFromProjects(convInfo.convId);
           } else {
             assignConversationToProject(proj.id, convInfo);
           }
-          closeProjectPopups();
+          finishSelection();
         });
         projectPickerEl.appendChild(itemBtn);
       }
@@ -4160,9 +4235,10 @@
         makeCloseSvg(),
         h('span', { className: 'gxu-fm-label', textContent: `Remove from ${currentProj.name}` }),
       ]);
-      removeBtn.addEventListener('click', () => {
+      removeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
         removeConversationFromProjects(convInfo.convId);
-        closeProjectPopups();
+        finishSelection();
       });
       projectPickerEl.appendChild(removeBtn);
     }
@@ -4172,13 +4248,17 @@
       makePlusSvg(14),
       h('span', { className: 'gxu-fm-label', textContent: 'New project & add…' }),
     ]);
-    newBtn.addEventListener('click', () => {
+    newBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (submenu) closeActiveMenuOverlay();
       openProjectModal({ mode: 'create', assignConv: convInfo });
     });
     projectPickerEl.appendChild(newBtn);
 
+    if (submenu) projectPickerEl.setAttribute('data-submenu', 'true');
+    else projectPickerEl.removeAttribute('data-submenu');
     projectPickerEl.setAttribute('data-open', 'true');
-    positionFloatingMenu(projectPickerEl, anchorRect);
+    positionFloatingMenu(projectPickerEl, anchorRect, submenu ? 'submenu' : 'below');
   }
 
   function openProjectFolderMenu(proj, anchorRect) {
@@ -4646,7 +4726,15 @@
       const existingDot = a.querySelector?.('.gxu-conv-project-dot');
       if (!proj) {
         existingDot?.remove?.();
+        a.removeAttribute?.('data-gxu-dot-host');
         continue;
+      }
+      try {
+        if (typeof getComputedStyle === 'function' && getComputedStyle(a).position === 'static') {
+          setAttrIfChanged(a, 'data-gxu-dot-host', 'true');
+        }
+      } catch {
+        setAttrIfChanged(a, 'data-gxu-dot-host', 'true');
       }
       if (existingDot) {
         if (existingDot.getAttribute('data-project-id') !== proj.id || existingDot.getAttribute('title') !== `Project: ${proj.name}`) {
@@ -4661,8 +4749,7 @@
           title: `Project: ${proj.name}`,
           style: `background:${proj.color}`,
         });
-        if (a.firstChild) a.insertBefore(dot, a.firstChild);
-        else a.appendChild(dot);
+        a.appendChild(dot);
       }
     }
   }
@@ -4773,6 +4860,9 @@
   }
 
   function syncMenuProjectItem() {
+    if (projectSubmenuHostMenu && !projectSubmenuHostMenu.isConnected) {
+      closeProjectPopups();
+    }
     const menus = Array.from(
       document.querySelectorAll?.('[role="menu"], .mat-mdc-menu-panel, .mat-menu-panel') || []
     );
@@ -4791,17 +4881,54 @@
       const currentProj = findProjectByConversation(convInfo.convId);
       const label = currentProj ? `Project: ${currentProj.name}` : 'Move to Project';
       const itemBtn = cloneMenuItemWithLabel(container, 'gxu-menu-project-item', label, 'folder');
+      itemBtn.setAttribute?.('aria-haspopup', 'menu');
 
+      const arrow = h('span', { className: 'gxu-submenu-arrow', 'aria-hidden': 'true' }, [
+        svg(
+          'svg',
+          {
+            viewBox: '0 0 24 24',
+            width: '14',
+            height: '14',
+            fill: 'none',
+            stroke: 'currentColor',
+            'stroke-width': '2',
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round',
+          },
+          [svg('polyline', { points: '9 6 15 12 9 18' })]
+        ),
+      ]);
+      itemBtn.appendChild(arrow);
+
+      const openSubmenu = () => {
+        const itemRect = itemBtn.getBoundingClientRect?.();
+        const menuRect = menu.getBoundingClientRect?.();
+        const anchorRect = itemRect && itemRect.width > 0
+          ? {
+              left: menuRect ? menuRect.left : itemRect.left,
+              right: menuRect ? menuRect.right : itemRect.right,
+              top: itemRect.top,
+              bottom: itemRect.bottom,
+            }
+          : menuRect || { left: 260, right: 444, top: 200, bottom: 232 };
+        openProjectPickerForConversation(convInfo, anchorRect, { submenu: true, hostMenu: menu });
+      };
+
+      itemBtn.addEventListener('mouseenter', openSubmenu);
+      itemBtn.addEventListener('pointerenter', openSubmenu);
+      itemBtn.addEventListener('mouseleave', () => scheduleProjectSubmenuClose(180));
       itemBtn.addEventListener('click', (e) => {
+        e.preventDefault();
         e.stopPropagation();
-        const rect = menu.getBoundingClientRect?.() || { left: 260, top: 200, bottom: 232 };
-        closeActiveMenuOverlay();
-        setTimeout(() => {
-          openProjectPickerForConversation(convInfo, rect);
-        }, 40);
+        openSubmenu();
       });
 
       const existingItems = Array.from(container.children || []);
+      for (const sibling of existingItems) {
+        sibling.addEventListener?.('mouseenter', () => scheduleProjectSubmenuClose(80));
+      }
+
       const deleteItem = existingItems.find((el) => /delete|删除/i.test((el.textContent || '').trim()));
       if (deleteItem) {
         container.insertBefore(itemBtn, deleteItem);
