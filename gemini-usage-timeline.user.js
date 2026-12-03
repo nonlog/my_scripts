@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Gemini Usage & Timeline
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      1.3.3
-// @description  Show 5-hour and weekly usage quotas beside the Gemini Web sidebar profile, plus a Codex-style right-side turn timeline.
+// @version      1.4.0
+// @description  Show 5-hour and weekly usage quotas beside the Gemini Web sidebar profile, organize conversations into sidebar Projects, export Markdown, auto-select High thinking level in Chat mode, and navigate via a right-side turn timeline.
 // @homepage     https://github.com/nonlog/my_scripts
 // @supportURL   https://github.com/nonlog/my_scripts/issues
 // @updateURL    https://raw.githubusercontent.com/nonlog/my_scripts/master/gemini-usage-timeline.meta.js
@@ -25,6 +25,10 @@
     'gxu-quota-popover',
     'gxu-timeline-rail',
     'gxu-timeline-card',
+    'gxu-projects-section',
+    'gxu-project-picker',
+    'gxu-project-modal',
+    'gxu-project-actions-menu',
   ]) {
     document.getElementById(staleId)?.remove?.();
   }
@@ -69,6 +73,7 @@
     autoHigh: 'gxu_ut_auto_high_thinking_v1', // '1' | '0'
     cachePrefix: 'gxu_ut_quota_cache_v1_',
     bookmarksPrefix: 'gxu_ut_bookmarks_v1_',
+    projectsPrefix: 'gxu_ut_projects_v1_',
   };
 
   const REFRESH_TTL_MS = 45 * 1000;
@@ -983,6 +988,492 @@
 
       .gxu-mode-pill[data-hidden="true"] {
         display: none !important;
+      }
+
+      /* ------------------------------------------------------------------- */
+      /* Sidebar Projects Section & Floating Pickers/Modals                  */
+      /* ------------------------------------------------------------------- */
+      .gxu-projects-section {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        padding: 10px 8px 6px;
+        box-sizing: border-box;
+        font-family: var(--gxu-font);
+        color: var(--gxu-text-primary);
+      }
+
+      .gxu-projects-section[data-hidden="true"] {
+        display: none !important;
+      }
+
+      .gxu-proj-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 28px;
+        padding: 0 8px 0 10px;
+        margin-bottom: 2px;
+        user-select: none;
+      }
+
+      .gxu-proj-title-btn {
+        appearance: none;
+        border: none;
+        background: transparent;
+        color: var(--gxu-text-secondary);
+        font-family: var(--gxu-font);
+        font-size: 12px;
+        font-weight: 500;
+        padding: 2px 4px 2px 0;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        border-radius: 6px;
+        transition: color 120ms ease;
+      }
+
+      .gxu-proj-title-btn:hover {
+        color: var(--gxu-text-primary);
+      }
+
+      .gxu-proj-chevron {
+        transition: transform 150ms ease;
+        flex: 0 0 auto;
+      }
+
+      .gxu-proj-chevron[data-collapsed="true"] {
+        transform: rotate(-90deg);
+      }
+
+      .gxu-proj-header-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+      }
+
+      .gxu-proj-icon-btn {
+        appearance: none;
+        border: none;
+        background: transparent;
+        color: var(--gxu-text-secondary);
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border-radius: 6px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+      }
+
+      .gxu-proj-icon-btn:hover {
+        background: var(--gxu-surface-hover);
+        color: var(--gxu-text-primary);
+      }
+
+      .gxu-proj-icon-btn[data-active="true"] {
+        color: var(--gxu-accent-5h);
+      }
+
+      .gxu-proj-icon-btn[data-hidden="true"] {
+        display: none !important;
+      }
+
+      .gxu-proj-list {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+
+      .gxu-proj-list[data-hidden="true"] {
+        display: none !important;
+      }
+
+      .gxu-proj-new-row {
+        appearance: none;
+        border: none;
+        background: transparent;
+        color: var(--gxu-text-secondary);
+        font-family: var(--gxu-font);
+        font-size: 13px;
+        font-weight: 400;
+        height: 32px;
+        width: 100%;
+        padding: 0 10px;
+        border-radius: 8px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        text-align: left;
+        box-sizing: border-box;
+        transition: background-color 120ms ease, color 120ms ease;
+      }
+
+      .gxu-proj-new-row:hover {
+        background: var(--gxu-surface-hover);
+        color: var(--gxu-text-primary);
+      }
+
+      .gxu-proj-folder {
+        display: flex;
+        flex-direction: column;
+      }
+
+      .gxu-proj-row {
+        display: flex;
+        align-items: center;
+        height: 32px;
+        padding: 0 4px 0 8px;
+        border-radius: 8px;
+        cursor: pointer;
+        gap: 6px;
+        box-sizing: border-box;
+        transition: background-color 120ms ease;
+      }
+
+      .gxu-proj-row:hover {
+        background: var(--gxu-surface-hover);
+      }
+
+      .gxu-proj-row-main {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 100%;
+      }
+
+      .gxu-proj-folder-icon {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .gxu-proj-name {
+        flex: 1 1 auto;
+        min-width: 0;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--gxu-text-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .gxu-proj-count {
+        flex: 0 0 auto;
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        color: var(--gxu-text-muted);
+        padding: 0 4px;
+      }
+
+      .gxu-proj-more {
+        opacity: 0;
+        flex: 0 0 auto;
+      }
+
+      .gxu-proj-row:hover .gxu-proj-more,
+      .gxu-proj-row:focus-within .gxu-proj-more {
+        opacity: 1;
+      }
+
+      .gxu-proj-items {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        padding-left: 14px;
+        margin: 1px 0 3px;
+      }
+
+      .gxu-proj-items[data-hidden="true"] {
+        display: none !important;
+      }
+
+      .gxu-proj-empty {
+        font-size: 11.5px;
+        color: var(--gxu-text-muted);
+        padding: 4px 10px 6px;
+        user-select: none;
+      }
+
+      .gxu-proj-chat-row {
+        display: flex;
+        align-items: center;
+        height: 30px;
+        padding: 0 4px 0 8px;
+        border-radius: 8px;
+        gap: 4px;
+        box-sizing: border-box;
+        transition: background-color 120ms ease;
+      }
+
+      .gxu-proj-chat-row:hover {
+        background: var(--gxu-surface-hover);
+      }
+
+      .gxu-proj-chat-row[data-active="true"] {
+        background: var(--gxu-surface-hover);
+      }
+
+      .gxu-proj-chat-link {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        height: 100%;
+        text-decoration: none;
+        color: var(--gxu-text-primary);
+        font-size: 12.8px;
+        font-weight: 400;
+      }
+
+      .gxu-proj-chat-row[data-active="true"] .gxu-proj-chat-link {
+        font-weight: 500;
+      }
+
+      .gxu-proj-chat-dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        flex: 0 0 auto;
+        opacity: 0.85;
+      }
+
+      .gxu-proj-chat-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .gxu-proj-chat-remove {
+        opacity: 0;
+        flex: 0 0 auto;
+        width: 22px;
+        height: 22px;
+      }
+
+      .gxu-proj-chat-row:hover .gxu-proj-chat-remove,
+      .gxu-proj-chat-row:focus-within .gxu-proj-chat-remove {
+        opacity: 1;
+      }
+
+      .gxu-conv-project-dot {
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        margin-right: 6px;
+        flex: 0 0 auto;
+        vertical-align: middle;
+        pointer-events: none;
+      }
+
+      /* Floating Project Picker & Folder Action Menu */
+      .gxu-floating-menu {
+        position: fixed;
+        z-index: 2350;
+        min-width: 210px;
+        max-width: 270px;
+        padding: 6px;
+        border-radius: 12px;
+        background: var(--gxu-surface);
+        border: 1px solid var(--gxu-border);
+        box-shadow: var(--gxu-shadow);
+        backdrop-filter: blur(14px);
+        font-family: var(--gxu-font);
+        color: var(--gxu-text-primary);
+        display: none;
+        flex-direction: column;
+        gap: 2px;
+        box-sizing: border-box;
+      }
+
+      .gxu-floating-menu[data-open="true"] {
+        display: flex;
+      }
+
+      .gxu-fm-head {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--gxu-text-muted);
+        padding: 4px 8px 5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .gxu-fm-sep {
+        height: 1px;
+        background: var(--gxu-border);
+        margin: 4px 4px;
+      }
+
+      .gxu-fm-item {
+        appearance: none;
+        border: none;
+        background: transparent;
+        color: var(--gxu-text-primary);
+        font-family: var(--gxu-font);
+        font-size: 13px;
+        height: 32px;
+        width: 100%;
+        padding: 0 8px;
+        border-radius: 8px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        text-align: left;
+        box-sizing: border-box;
+        transition: background-color 120ms ease;
+      }
+
+      .gxu-fm-item:hover {
+        background: var(--gxu-surface-hover);
+      }
+
+      .gxu-fm-item[data-danger="true"] {
+        color: var(--gxu-accent-high);
+      }
+
+      .gxu-fm-label {
+        flex: 1 1 auto;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .gxu-fm-check {
+        flex: 0 0 auto;
+        font-size: 12px;
+        color: var(--gxu-accent-5h);
+        font-weight: 600;
+      }
+
+      /* Project Create / Rename Modal */
+      .gxu-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 2450;
+        background: rgba(0, 0, 0, 0.42);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        font-family: var(--gxu-font);
+      }
+
+      .gxu-modal-backdrop[data-open="true"] {
+        display: flex;
+      }
+
+      .gxu-modal-card {
+        width: 340px;
+        max-width: calc(100vw - 32px);
+        padding: 18px 18px 16px;
+        border-radius: 16px;
+        background: var(--gxu-surface);
+        border: 1px solid var(--gxu-border);
+        box-shadow: var(--gxu-shadow);
+        color: var(--gxu-text-primary);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        box-sizing: border-box;
+      }
+
+      .gxu-modal-title {
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--gxu-text-primary);
+      }
+
+      .gxu-modal-input {
+        width: 100%;
+        height: 36px;
+        padding: 0 11px;
+        border-radius: 10px;
+        border: 1px solid var(--gxu-border);
+        background: transparent;
+        color: var(--gxu-text-primary);
+        font-family: var(--gxu-font);
+        font-size: 13.5px;
+        box-sizing: border-box;
+        outline: none;
+      }
+
+      .gxu-modal-input:focus {
+        border-color: var(--gxu-accent-5h);
+      }
+
+      .gxu-modal-colors {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .gxu-color-swatch {
+        appearance: none;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        border: 2px solid transparent;
+        padding: 0;
+        cursor: pointer;
+        transition: transform 120ms ease, box-shadow 120ms ease;
+      }
+
+      .gxu-color-swatch:hover {
+        transform: scale(1.12);
+      }
+
+      .gxu-color-swatch[data-selected="true"] {
+        box-shadow: 0 0 0 2px var(--gxu-surface), 0 0 0 4px var(--gxu-text-primary);
+      }
+
+      .gxu-modal-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 2px;
+      }
+
+      .gxu-modal-btn {
+        appearance: none;
+        border: 1px solid var(--gxu-border);
+        background: transparent;
+        color: var(--gxu-text-primary);
+        font-family: var(--gxu-font);
+        font-size: 13px;
+        font-weight: 500;
+        padding: 6px 14px;
+        border-radius: 999px;
+        cursor: pointer;
+        transition: background-color 120ms ease, opacity 120ms ease;
+      }
+
+      .gxu-modal-btn:hover {
+        background: var(--gxu-surface-hover);
+      }
+
+      .gxu-modal-btn[data-primary="true"] {
+        background: var(--gxu-accent-5h);
+        border-color: var(--gxu-accent-5h);
+        color: #ffffff;
+      }
+
+      html[data-gxu-theme="dark"] .gxu-modal-btn[data-primary="true"] {
+        color: #062e6f;
       }
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -3056,6 +3547,1271 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Sidebar Projects (Folder Organization for Conversations)
+  // ---------------------------------------------------------------------------
+
+  const PROJECT_COLORS = [
+    '#4c8df6', // Blue
+    '#34a853', // Green
+    '#fbbc04', // Amber
+    '#ea4335', // Coral Red
+    '#a142f4', // Purple
+    '#24c1e0', // Cyan
+    '#f538a0', // Pink
+    '#8e918f', // Neutral Slate
+  ];
+
+  let projectsSectionEl = null;
+  let projectsListEl = null;
+  let projectsChevronEl = null;
+  let projectsAddCurrentBtn = null;
+  let projectPickerEl = null;
+  let projectActionsMenuEl = null;
+  let projectModalBackdropEl = null;
+  let projectStateAccount = null;
+  let projectState = null;
+  let lastSidebarMenuConv = null;
+  let lastProjectsRenderSig = '';
+  let lastConvDotsSig = '';
+
+  function normalizeConversationId(raw) {
+    if (!raw || typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    const urlMatch = trimmed.match(/\/app\/([A-Za-z0-9_-]+)/);
+    const id = urlMatch ? urlMatch[1] : trimmed.replace(/^app:/, '').replace(/^c_/, '');
+    if (!id || id === 'draft' || id === 'new') return '';
+    return id;
+  }
+
+  function buildConversationHref(convId, accountIndex = getAccountIndex()) {
+    const id = normalizeConversationId(convId);
+    if (!id) return `${getAccountPrefix(accountIndex)}/app`;
+    return `${getAccountPrefix(accountIndex)}/app/${id}`;
+  }
+
+  function getCurrentConversationInfo() {
+    const convKey = extractConversationKey();
+    if (!convKey || !convKey.startsWith('app:') || isDraftConversationKey(convKey)) {
+      return null;
+    }
+    const convId = normalizeConversationId(convKey);
+    if (!convId) return null;
+
+    // Prefer exact sidebar link text if available (avoids generic document.title while hydrating)
+    const sidebarLink = findNativeConversationLink(convId);
+    const sidebarTitle = sidebarLink
+      ? stripMaterialIconLigatures(sidebarLink.innerText || sidebarLink.textContent || '')
+      : '';
+    const title = sidebarTitle || getConversationTitle() || `Chat ${convId.slice(0, 6)}`;
+    return {
+      convId,
+      href: buildConversationHref(convId),
+      title,
+    };
+  }
+
+  function createEmptyProjectState() {
+    return { version: 1, sectionCollapsed: false, projects: [] };
+  }
+
+  function sanitizeProjectState(raw) {
+    const base = createEmptyProjectState();
+    if (!raw || typeof raw !== 'object') return base;
+    base.sectionCollapsed = Boolean(raw.sectionCollapsed);
+    if (!Array.isArray(raw.projects)) return base;
+
+    const seenProjIds = new Set();
+    for (const p of raw.projects) {
+      if (!p || typeof p !== 'object') continue;
+      const name = String(p.name || '').trim().slice(0, 60);
+      if (!name) continue;
+      let id = String(p.id || '').trim() || `proj_${Math.random().toString(36).slice(2, 10)}`;
+      while (seenProjIds.has(id)) {
+        id = `proj_${Math.random().toString(36).slice(2, 10)}`;
+      }
+      seenProjIds.add(id);
+      const color = PROJECT_COLORS.includes(p.color) ? p.color : PROJECT_COLORS[seenProjIds.size % PROJECT_COLORS.length];
+      const items = [];
+      const seenConvs = new Set();
+      if (Array.isArray(p.items)) {
+        for (const it of p.items) {
+          const convId = normalizeConversationId(it?.convId || it?.href || '');
+          if (!convId || seenConvs.has(convId)) continue;
+          seenConvs.add(convId);
+          items.push({
+            convId,
+            href: buildConversationHref(convId),
+            title: String(it?.title || '').trim().slice(0, 120) || `Chat ${convId.slice(0, 6)}`,
+            addedAt: Number.isFinite(it?.addedAt) ? it.addedAt : Date.now(),
+          });
+        }
+      }
+      base.projects.push({
+        id,
+        name,
+        color,
+        collapsed: Boolean(p.collapsed),
+        items,
+      });
+    }
+    return base;
+  }
+
+  function loadProjectState(accountIndex = getAccountIndex()) {
+    const acct = String(accountIndex || '0');
+    const raw = safeGetStorage(STORAGE_KEYS.projectsPrefix + acct);
+    let parsed = null;
+    if (raw) {
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        parsed = null;
+      }
+    }
+    projectStateAccount = acct;
+    projectState = sanitizeProjectState(parsed);
+    return projectState;
+  }
+
+  function ensureProjectStateLoaded() {
+    const acct = getAccountIndex();
+    if (!projectState || projectStateAccount !== acct) {
+      loadProjectState(acct);
+    }
+    return projectState;
+  }
+
+  function saveProjectState() {
+    const state = ensureProjectStateLoaded();
+    safeSetStorage(STORAGE_KEYS.projectsPrefix + projectStateAccount, JSON.stringify(state));
+  }
+
+  function findProjectByConversation(convId) {
+    const id = normalizeConversationId(convId);
+    if (!id) return null;
+    const state = ensureProjectStateLoaded();
+    return state.projects.find((p) => p.items.some((it) => it.convId === id)) || null;
+  }
+
+  function createProject(name, color = PROJECT_COLORS[0]) {
+    const clean = String(name || '').trim().slice(0, 60);
+    if (!clean) return null;
+    const state = ensureProjectStateLoaded();
+    const chosenColor = PROJECT_COLORS.includes(color)
+      ? color
+      : PROJECT_COLORS[state.projects.length % PROJECT_COLORS.length];
+    const proj = {
+      id: `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      name: clean,
+      color: chosenColor,
+      collapsed: false,
+      items: [],
+    };
+    state.projects.push(proj);
+    state.sectionCollapsed = false;
+    saveProjectState();
+    renderProjectsSection(true);
+    syncNativeConversationDots(true);
+    return proj;
+  }
+
+  function updateProject(projectId, { name, color } = {}) {
+    const state = ensureProjectStateLoaded();
+    const proj = state.projects.find((p) => p.id === projectId);
+    if (!proj) return false;
+    if (typeof name === 'string' && name.trim()) {
+      proj.name = name.trim().slice(0, 60);
+    }
+    if (color && PROJECT_COLORS.includes(color)) {
+      proj.color = color;
+    }
+    saveProjectState();
+    renderProjectsSection(true);
+    syncNativeConversationDots(true);
+    return true;
+  }
+
+  function deleteProject(projectId) {
+    const state = ensureProjectStateLoaded();
+    const idx = state.projects.findIndex((p) => p.id === projectId);
+    if (idx < 0) return false;
+    state.projects.splice(idx, 1);
+    saveProjectState();
+    renderProjectsSection(true);
+    syncNativeConversationDots(true);
+    return true;
+  }
+
+  function assignConversationToProject(projectId, convInfo) {
+    const convId = normalizeConversationId(convInfo?.convId || convInfo?.href || '');
+    if (!convId) return false;
+    const state = ensureProjectStateLoaded();
+    const targetProj = state.projects.find((p) => p.id === projectId);
+    if (!targetProj) return false;
+
+    const cleanTitle =
+      String(convInfo?.title || '').trim().slice(0, 120) ||
+      `Chat ${convId.slice(0, 6)}`;
+
+    // Move semantics: keep each conversation in at most one project
+    for (const p of state.projects) {
+      p.items = p.items.filter((it) => it.convId !== convId);
+    }
+    targetProj.items.unshift({
+      convId,
+      href: buildConversationHref(convId),
+      title: cleanTitle,
+      addedAt: Date.now(),
+    });
+    targetProj.collapsed = false;
+    state.sectionCollapsed = false;
+    saveProjectState();
+    renderProjectsSection(true);
+    syncNativeConversationDots(true);
+    return true;
+  }
+
+  function removeConversationFromProjects(convId) {
+    const id = normalizeConversationId(convId);
+    if (!id) return false;
+    const state = ensureProjectStateLoaded();
+    let changed = false;
+    for (const p of state.projects) {
+      const before = p.items.length;
+      p.items = p.items.filter((it) => it.convId !== id);
+      if (p.items.length !== before) changed = true;
+    }
+    if (changed) {
+      saveProjectState();
+      renderProjectsSection(true);
+      syncNativeConversationDots(true);
+    }
+    return changed;
+  }
+
+  function exportProjectsJson() {
+    const state = ensureProjectStateLoaded();
+    const json = JSON.stringify(state, null, 2);
+    const filename = `gemini-projects-u${projectStateAccount || '0'}.json`;
+    if (typeof Blob === 'function' && typeof URL?.createObjectURL === 'function') {
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = h('a', { href: url, download: filename, style: 'display:none' });
+      (document.body || document.documentElement).appendChild(a);
+      a.click?.();
+      a.remove?.();
+      setTimeout(() => URL.revokeObjectURL?.(url), 1500);
+    }
+    return json;
+  }
+
+  function importProjectsJson(rawText) {
+    let parsed;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return false;
+    }
+    const incoming = sanitizeProjectState(parsed);
+    const state = ensureProjectStateLoaded();
+    const byName = new Map(state.projects.map((p) => [p.name.toLowerCase(), p]));
+    for (const p of incoming.projects) {
+      const existing = byName.get(p.name.toLowerCase());
+      if (existing) {
+        for (const it of p.items) {
+          if (!existing.items.some((x) => x.convId === it.convId)) {
+            existing.items.push(it);
+          }
+        }
+      } else {
+        state.projects.push(p);
+        byName.set(p.name.toLowerCase(), p);
+      }
+    }
+    saveProjectState();
+    renderProjectsSection(true);
+    syncNativeConversationDots(true);
+    return true;
+  }
+
+  function triggerImportProjectsFile() {
+    const input = h('input', { type: 'file', accept: 'application/json,.json', style: 'display:none' });
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          importProjectsJson(reader.result);
+        }
+      };
+      reader.readAsText(file);
+      input.remove?.();
+    });
+    (document.body || document.documentElement).appendChild(input);
+    input.click?.();
+  }
+
+  function makeFolderSvg(color) {
+    return svg(
+      'svg',
+      {
+        viewBox: '0 0 24 24',
+        width: '15',
+        height: '15',
+        fill: 'none',
+        stroke: color || 'currentColor',
+        'stroke-width': '1.9',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+      },
+      [svg('path', { d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' })]
+    );
+  }
+
+  function makeChevronSvg() {
+    return svg(
+      'svg',
+      {
+        class: 'gxu-proj-chevron',
+        viewBox: '0 0 24 24',
+        width: '13',
+        height: '13',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '2',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+      },
+      [svg('polyline', { points: '6 9 12 15 18 9' })]
+    );
+  }
+
+  function makePlusSvg(size = 14) {
+    return svg(
+      'svg',
+      {
+        viewBox: '0 0 24 24',
+        width: String(size),
+        height: String(size),
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '2',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+      },
+      [svg('line', { x1: '12', y1: '5', x2: '12', y2: '19' }), svg('line', { x1: '5', y1: '12', x2: '19', y2: '12' })]
+    );
+  }
+
+  function makeDotsSvg() {
+    return svg(
+      'svg',
+      {
+        viewBox: '0 0 24 24',
+        width: '14',
+        height: '14',
+        fill: 'currentColor',
+      },
+      [
+        svg('circle', { cx: '12', cy: '5', r: '1.7' }),
+        svg('circle', { cx: '12', cy: '12', r: '1.7' }),
+        svg('circle', { cx: '12', cy: '19', r: '1.7' }),
+      ]
+    );
+  }
+
+  function makeCloseSvg() {
+    return svg(
+      'svg',
+      {
+        viewBox: '0 0 24 24',
+        width: '12',
+        height: '12',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '2',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+      },
+      [svg('line', { x1: '18', y1: '6', x2: '6', y2: '18' }), svg('line', { x1: '6', y1: '6', x2: '18', y2: '18' })]
+    );
+  }
+
+  function findNativeConversationLink(convId) {
+    const id = normalizeConversationId(convId);
+    if (!id) return null;
+    const links = Array.from(
+      document.querySelectorAll?.(
+        'aside[data-test-id="side-nav"] a[href*="/app/"], bard-sidenav a[href*="/app/"], side-navigation-v2 a[href*="/app/"], conversations-list a[href*="/app/"]'
+      ) || []
+    );
+    return (
+      links.find((a) => {
+        if (projectsSectionEl?.contains?.(a)) return false;
+        const href = a.getAttribute?.('href') || '';
+        return normalizeConversationId(href) === id;
+      }) || null
+    );
+  }
+
+  function navigateToConversation(convId) {
+    const nativeLink = findNativeConversationLink(convId);
+    if (nativeLink && typeof nativeLink.click === 'function') {
+      nativeLink.click();
+      return true;
+    }
+    const targetUrl = new URL(buildConversationHref(convId), ORIGIN).toString();
+    if (typeof location.assign === 'function') {
+      location.assign(targetUrl);
+    }
+    return false;
+  }
+
+  function closeProjectPopups() {
+    if (projectPickerEl) projectPickerEl.setAttribute('data-open', 'false');
+    if (projectActionsMenuEl) projectActionsMenuEl.setAttribute('data-open', 'false');
+  }
+
+  function positionFloatingMenu(menuEl, anchorRect) {
+    if (!menuEl) return;
+    const w = menuEl.offsetWidth || 224;
+    const hPx = menuEl.offsetHeight || 180;
+    const left = Math.round(
+      Math.max(12, Math.min(anchorRect ? anchorRect.left : 220, (window.innerWidth || 1200) - w - 12))
+    );
+    let top = Math.round(anchorRect ? anchorRect.bottom + 6 : 160);
+    if (top + hPx > (window.innerHeight || 800) - 12) {
+      top = Math.max(12, Math.round((anchorRect ? anchorRect.top : 200) - hPx - 6));
+    }
+    menuEl.style.left = `${left}px`;
+    menuEl.style.top = `${top}px`;
+  }
+
+  function ensureProjectFloatingDOM() {
+    if (!projectPickerEl) {
+      projectPickerEl = h('div', {
+        className: 'gxu-floating-menu',
+        id: 'gxu-project-picker',
+        'data-open': 'false',
+      });
+      projectPickerEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+      projectPickerEl.addEventListener('click', (e) => e.stopPropagation());
+    }
+    if (!projectActionsMenuEl) {
+      projectActionsMenuEl = h('div', {
+        className: 'gxu-floating-menu',
+        id: 'gxu-project-actions-menu',
+        'data-open': 'false',
+      });
+      projectActionsMenuEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+      projectActionsMenuEl.addEventListener('click', (e) => e.stopPropagation());
+    }
+    if (!projectModalBackdropEl) {
+      projectModalBackdropEl = h('div', {
+        className: 'gxu-modal-backdrop',
+        id: 'gxu-project-modal',
+        'data-open': 'false',
+      });
+      projectModalBackdropEl.addEventListener('pointerdown', (e) => {
+        if (e.target === projectModalBackdropEl) {
+          projectModalBackdropEl.setAttribute('data-open', 'false');
+        }
+      });
+    }
+    if (document.body) {
+      if (projectPickerEl.parentElement !== document.body) document.body.appendChild(projectPickerEl);
+      if (projectActionsMenuEl.parentElement !== document.body) document.body.appendChild(projectActionsMenuEl);
+      if (projectModalBackdropEl.parentElement !== document.body) document.body.appendChild(projectModalBackdropEl);
+    }
+  }
+
+  function openProjectModal({ mode = 'create', project = null, assignConv = null } = {}) {
+    ensureProjectFloatingDOM();
+    closeProjectPopups();
+    clearChildren(projectModalBackdropEl);
+
+    let selectedColor = project?.color || PROJECT_COLORS[ensureProjectStateLoaded().projects.length % PROJECT_COLORS.length];
+    const titleText = mode === 'rename' ? 'Rename project' : 'New project';
+
+    const input = h('input', {
+      type: 'text',
+      className: 'gxu-modal-input',
+      placeholder: 'Project name (e.g. Conduit, VPS, Research)',
+      maxlength: '60',
+    });
+    input.value = project?.name || '';
+
+    const swatches = PROJECT_COLORS.map((c) => {
+      const btn = h('button', {
+        type: 'button',
+        className: 'gxu-color-swatch',
+        'data-color': c,
+        'data-selected': c === selectedColor ? 'true' : 'false',
+        'aria-label': `Color ${c}`,
+        style: `background:${c}`,
+      });
+      btn.addEventListener('click', () => {
+        selectedColor = c;
+        swatches.forEach((s) => s.setAttribute('data-selected', s === btn ? 'true' : 'false'));
+      });
+      return btn;
+    });
+
+    const closeModal = () => {
+      projectModalBackdropEl.setAttribute('data-open', 'false');
+    };
+
+    const submit = () => {
+      const val = (input.value || '').trim();
+      if (!val) {
+        input.focus?.();
+        return;
+      }
+      if (mode === 'rename' && project) {
+        updateProject(project.id, { name: val, color: selectedColor });
+      } else {
+        const created = createProject(val, selectedColor);
+        if (created && assignConv) {
+          assignConversationToProject(created.id, assignConv);
+        }
+      }
+      closeModal();
+    };
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submit();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeModal();
+      }
+    });
+
+    const cancelBtn = h('button', { type: 'button', className: 'gxu-modal-btn', textContent: 'Cancel' });
+    cancelBtn.addEventListener('click', closeModal);
+
+    const saveBtn = h('button', {
+      type: 'button',
+      className: 'gxu-modal-btn',
+      'data-primary': 'true',
+      textContent: mode === 'rename' ? 'Save' : 'Create',
+    });
+    saveBtn.addEventListener('click', submit);
+
+    const card = h('div', { className: 'gxu-modal-card', role: 'dialog', 'aria-modal': 'true' }, [
+      h('div', { className: 'gxu-modal-title', textContent: titleText }),
+      input,
+      h('div', { className: 'gxu-modal-colors' }, swatches),
+      h('div', { className: 'gxu-modal-actions' }, [cancelBtn, saveBtn]),
+    ]);
+    card.addEventListener('pointerdown', (e) => e.stopPropagation());
+    card.addEventListener('click', (e) => e.stopPropagation());
+
+    projectModalBackdropEl.appendChild(card);
+    projectModalBackdropEl.setAttribute('data-open', 'true');
+    setTimeout(() => {
+      input.focus?.();
+      input.select?.();
+    }, 20);
+  }
+
+  function openProjectPickerForConversation(convInfo, anchorRect) {
+    if (!convInfo?.convId) return;
+    ensureProjectFloatingDOM();
+    closeProjectPopups();
+    clearChildren(projectPickerEl);
+
+    const state = ensureProjectStateLoaded();
+    const currentProj = findProjectByConversation(convInfo.convId);
+
+    projectPickerEl.appendChild(
+      h('div', { className: 'gxu-fm-head', textContent: `Move "${convInfo.title}"` })
+    );
+
+    if (state.projects.length === 0) {
+      projectPickerEl.appendChild(
+        h('div', { className: 'gxu-proj-empty', textContent: 'No projects yet' })
+      );
+    } else {
+      for (const proj of state.projects) {
+        const isMember = currentProj?.id === proj.id;
+        const itemBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+          makeFolderSvg(proj.color),
+          h('span', { className: 'gxu-fm-label', textContent: proj.name }),
+          isMember ? h('span', { className: 'gxu-fm-check', textContent: '✓' }) : null,
+        ]);
+        itemBtn.addEventListener('click', () => {
+          if (isMember) {
+            removeConversationFromProjects(convInfo.convId);
+          } else {
+            assignConversationToProject(proj.id, convInfo);
+          }
+          closeProjectPopups();
+        });
+        projectPickerEl.appendChild(itemBtn);
+      }
+    }
+
+    if (currentProj) {
+      projectPickerEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
+      const removeBtn = h('button', { type: 'button', className: 'gxu-fm-item', 'data-danger': 'true' }, [
+        makeCloseSvg(),
+        h('span', { className: 'gxu-fm-label', textContent: `Remove from ${currentProj.name}` }),
+      ]);
+      removeBtn.addEventListener('click', () => {
+        removeConversationFromProjects(convInfo.convId);
+        closeProjectPopups();
+      });
+      projectPickerEl.appendChild(removeBtn);
+    }
+
+    projectPickerEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
+    const newBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      makePlusSvg(14),
+      h('span', { className: 'gxu-fm-label', textContent: 'New project & add…' }),
+    ]);
+    newBtn.addEventListener('click', () => {
+      openProjectModal({ mode: 'create', assignConv: convInfo });
+    });
+    projectPickerEl.appendChild(newBtn);
+
+    projectPickerEl.setAttribute('data-open', 'true');
+    positionFloatingMenu(projectPickerEl, anchorRect);
+  }
+
+  function openProjectFolderMenu(proj, anchorRect) {
+    ensureProjectFloatingDOM();
+    closeProjectPopups();
+    clearChildren(projectActionsMenuEl);
+
+    const currentConv = getCurrentConversationInfo();
+    if (currentConv) {
+      const alreadyIn = proj.items.some((it) => it.convId === currentConv.convId);
+      const addCurBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+        makePlusSvg(14),
+        h('span', {
+          className: 'gxu-fm-label',
+          textContent: alreadyIn ? 'Remove current chat' : 'Add current chat',
+        }),
+      ]);
+      addCurBtn.addEventListener('click', () => {
+        if (alreadyIn) removeConversationFromProjects(currentConv.convId);
+        else assignConversationToProject(proj.id, currentConv);
+        closeProjectPopups();
+      });
+      projectActionsMenuEl.appendChild(addCurBtn);
+      projectActionsMenuEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
+    }
+
+    const renameBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      h('span', { className: 'gxu-fm-label', textContent: 'Rename / Change color' }),
+    ]);
+    renameBtn.addEventListener('click', () => {
+      openProjectModal({ mode: 'rename', project: proj });
+    });
+    projectActionsMenuEl.appendChild(renameBtn);
+
+    const deleteBtn = h('button', { type: 'button', className: 'gxu-fm-item', 'data-danger': 'true' }, [
+      h('span', { className: 'gxu-fm-label', textContent: 'Delete project' }),
+    ]);
+    deleteBtn.addEventListener('click', () => {
+      deleteProject(proj.id);
+      closeProjectPopups();
+    });
+    projectActionsMenuEl.appendChild(deleteBtn);
+
+    projectActionsMenuEl.setAttribute('data-open', 'true');
+    positionFloatingMenu(projectActionsMenuEl, anchorRect);
+  }
+
+  function openProjectsHeaderMenu(anchorRect) {
+    ensureProjectFloatingDOM();
+    closeProjectPopups();
+    clearChildren(projectActionsMenuEl);
+
+    const exportBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      h('span', { className: 'gxu-fm-label', textContent: 'Export projects (JSON)' }),
+    ]);
+    exportBtn.addEventListener('click', () => {
+      exportProjectsJson();
+      closeProjectPopups();
+    });
+
+    const importBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      h('span', { className: 'gxu-fm-label', textContent: 'Import projects (JSON)' }),
+    ]);
+    importBtn.addEventListener('click', () => {
+      closeProjectPopups();
+      triggerImportProjectsFile();
+    });
+
+    projectActionsMenuEl.appendChild(exportBtn);
+    projectActionsMenuEl.appendChild(importBtn);
+    projectActionsMenuEl.setAttribute('data-open', 'true');
+    positionFloatingMenu(projectActionsMenuEl, anchorRect);
+  }
+
+  function createProjectsSectionDOM() {
+    if (projectsSectionEl) return;
+
+    projectsChevronEl = makeChevronSvg();
+    const titleBtn = h(
+      'button',
+      {
+        type: 'button',
+        className: 'gxu-proj-title-btn',
+        title: 'Toggle Projects section',
+      },
+      [h('span', { textContent: 'Projects' }), projectsChevronEl]
+    );
+    titleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const state = ensureProjectStateLoaded();
+      state.sectionCollapsed = !state.sectionCollapsed;
+      saveProjectState();
+      renderProjectsSection(true);
+    });
+
+    const folderPlusIcon = svg(
+      'svg',
+      {
+        viewBox: '0 0 24 24',
+        width: '14',
+        height: '14',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '1.9',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+      },
+      [
+        svg('path', { d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' }),
+        svg('line', { x1: '12', y1: '11', x2: '12', y2: '15' }),
+        svg('line', { x1: '10', y1: '13', x2: '14', y2: '13' }),
+      ]
+    );
+    projectsAddCurrentBtn = h(
+      'button',
+      {
+        type: 'button',
+        className: 'gxu-proj-icon-btn',
+        id: 'gxu-proj-add-current-btn',
+        title: 'Add current conversation to a Project',
+        'data-hidden': 'true',
+      },
+      [folderPlusIcon]
+    );
+    projectsAddCurrentBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const current = getCurrentConversationInfo();
+      if (current) {
+        openProjectPickerForConversation(current, projectsAddCurrentBtn.getBoundingClientRect?.());
+      }
+    });
+
+    const newProjHeaderBtn = h(
+      'button',
+      {
+        type: 'button',
+        className: 'gxu-proj-icon-btn',
+        id: 'gxu-proj-new-btn',
+        title: 'New project',
+      },
+      [makePlusSvg(14)]
+    );
+    newProjHeaderBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openProjectModal({ mode: 'create' });
+    });
+
+    const menuHeaderBtn = h(
+      'button',
+      {
+        type: 'button',
+        className: 'gxu-proj-icon-btn',
+        id: 'gxu-proj-backup-btn',
+        title: 'Export / Import projects',
+      },
+      [makeDotsSvg()]
+    );
+    menuHeaderBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openProjectsHeaderMenu(menuHeaderBtn.getBoundingClientRect?.());
+    });
+
+    projectsListEl = h('div', { className: 'gxu-proj-list', id: 'gxu-proj-list' });
+
+    projectsSectionEl = h(
+      'section',
+      {
+        className: 'gxu-projects-section',
+        id: 'gxu-projects-section',
+        'aria-label': 'Projects',
+      },
+      [
+        h('div', { className: 'gxu-proj-header' }, [
+          titleBtn,
+          h('div', { className: 'gxu-proj-header-actions' }, [
+            projectsAddCurrentBtn,
+            newProjHeaderBtn,
+            menuHeaderBtn,
+          ]),
+        ]),
+        projectsListEl,
+      ]
+    );
+
+    ensureProjectFloatingDOM();
+  }
+
+  function findProjectsMountAnchor() {
+    // 1. React / Base-UI Island: insert right before the "All" conversations section wrapper inside <nav>
+    const reactSideNav = document.querySelector?.('aside[data-test-id="side-nav"]');
+    if (reactSideNav) {
+      const navRect = reactSideNav.getBoundingClientRect?.();
+      const collapsed = navRect && navRect.width > 0 && navRect.width < 170;
+      const firstConv = reactSideNav.querySelector?.('[data-test-id="conversation"]');
+      const convSection = firstConv?.closest?.('section');
+      if (convSection && convSection.parentElement) {
+        // Walk up one wrapper div if the section is wrapped inside a single-child container inside the scroll list
+        let target = convSection;
+        if (
+          target.parentElement &&
+          target.parentElement.children?.length === 1 &&
+          target.parentElement.parentElement &&
+          target.parentElement.parentElement.tagName?.toLowerCase() !== 'nav'
+        ) {
+          target = target.parentElement;
+        }
+        if (target.parentElement) {
+          return { parent: target.parentElement, before: target, collapsed };
+        }
+      }
+      const sections = Array.from(reactSideNav.querySelectorAll?.('nav section') || []);
+      const lastSection = sections[sections.length - 1];
+      if (lastSection && lastSection.parentElement) {
+        return { parent: lastSection.parentElement, before: lastSection, collapsed };
+      }
+    }
+
+    // 2. Angular: insert right before <conversations-list> inside .chat-history-list (or fallback to sidenav scroll container)
+    const angularConvList = document.querySelector?.(
+      'conversations-list, [data-test-id="all-conversations"]'
+    );
+    if (angularConvList && angularConvList.parentElement) {
+      const gear = findSettingsGearButton();
+      const gearRect = gear?.getBoundingClientRect?.();
+      const collapsed = Boolean(gearRect && gearRect.right < 165);
+      return { parent: angularConvList.parentElement, before: angularConvList, collapsed };
+    }
+
+    const angularFallbackContainer = document.querySelector?.(
+      '.chat-history-list, side-navigation-v2 .overflow-container, bard-sidenav .overflow-container'
+    );
+    if (angularFallbackContainer) {
+      const gear = findSettingsGearButton();
+      const gearRect = gear?.getBoundingClientRect?.();
+      const collapsed = Boolean(gearRect && gearRect.right < 165);
+      return { parent: angularFallbackContainer, before: angularFallbackContainer.firstChild || null, collapsed };
+    }
+
+    return null;
+  }
+
+  function syncProjectTitlesFromDom() {
+    const state = ensureProjectStateLoaded();
+    if (state.projects.length === 0) return false;
+    let changed = false;
+
+    const currentConv = getCurrentConversationInfo();
+    for (const proj of state.projects) {
+      for (const item of proj.items) {
+        if (currentConv && currentConv.convId === item.convId && currentConv.title && currentConv.title !== item.title) {
+          if (!/^Gemini Conversation$/i.test(currentConv.title)) {
+            item.title = currentConv.title;
+            changed = true;
+          }
+          continue;
+        }
+        const link = findNativeConversationLink(item.convId);
+        if (link) {
+          const liveTitle = stripMaterialIconLigatures(link.innerText || link.textContent || '');
+          if (liveTitle && liveTitle !== item.title) {
+            item.title = liveTitle.slice(0, 120);
+            changed = true;
+          }
+        }
+      }
+    }
+    if (changed) saveProjectState();
+    return changed;
+  }
+
+  function renderProjectsSection(force = false) {
+    createProjectsSectionDOM();
+    const state = ensureProjectStateLoaded();
+    const currentConv = getCurrentConversationInfo();
+    const activeConvId = currentConv?.convId || '';
+    const activeProj = activeConvId ? findProjectByConversation(activeConvId) : null;
+
+    if (projectsAddCurrentBtn) {
+      setAttrIfChanged(projectsAddCurrentBtn, 'data-hidden', activeConvId ? 'false' : 'true');
+      setAttrIfChanged(projectsAddCurrentBtn, 'data-active', activeProj ? 'true' : 'false');
+      setAttrIfChanged(
+        projectsAddCurrentBtn,
+        'title',
+        activeProj ? `In project: ${activeProj.name} (click to move/remove)` : 'Add current conversation to a Project'
+      );
+    }
+
+    const renderSig = JSON.stringify({
+      acct: projectStateAccount,
+      activeConvId,
+      sectionCollapsed: state.sectionCollapsed,
+      projects: state.projects.map((p) => ({
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        collapsed: p.collapsed,
+        items: p.items.map((it) => `${it.convId}:${it.title}`),
+      })),
+    });
+    if (!force && renderSig === lastProjectsRenderSig) return;
+    lastProjectsRenderSig = renderSig;
+
+    setAttrIfChanged(projectsChevronEl, 'data-collapsed', state.sectionCollapsed ? 'true' : 'false');
+    setAttrIfChanged(projectsListEl, 'data-hidden', state.sectionCollapsed ? 'true' : 'false');
+
+    clearChildren(projectsListEl);
+
+    if (state.projects.length === 0) {
+      const newRow = h('button', { type: 'button', className: 'gxu-proj-new-row', id: 'gxu-proj-empty-new' }, [
+        makePlusSvg(15),
+        h('span', { textContent: 'New project' }),
+      ]);
+      newRow.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openProjectModal({ mode: 'create' });
+      });
+      projectsListEl.appendChild(newRow);
+      return;
+    }
+
+    for (const proj of state.projects) {
+      const folderEl = h('div', { className: 'gxu-proj-folder', 'data-project-id': proj.id });
+
+      const moreBtn = h(
+        'button',
+        {
+          type: 'button',
+          className: 'gxu-proj-icon-btn gxu-proj-more',
+          title: `Options for ${proj.name}`,
+        },
+        [makeDotsSvg()]
+      );
+      moreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openProjectFolderMenu(proj, moreBtn.getBoundingClientRect?.());
+      });
+
+      const rowMain = h('div', { className: 'gxu-proj-row-main' }, [
+        h('span', { className: 'gxu-proj-folder-icon' }, [makeFolderSvg(proj.color)]),
+        h('span', { className: 'gxu-proj-name', textContent: proj.name, title: proj.name }),
+        h('span', { className: 'gxu-proj-count', textContent: String(proj.items.length) }),
+      ]);
+
+      const row = h('div', { className: 'gxu-proj-row', role: 'button', tabindex: '0' }, [rowMain, moreBtn]);
+      row.addEventListener('click', (e) => {
+        if (moreBtn.contains?.(e.target)) return;
+        e.stopPropagation();
+        proj.collapsed = !proj.collapsed;
+        saveProjectState();
+        renderProjectsSection(true);
+      });
+      row.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          proj.collapsed = !proj.collapsed;
+          saveProjectState();
+          renderProjectsSection(true);
+        }
+      });
+
+      const itemsContainer = h('div', {
+        className: 'gxu-proj-items',
+        'data-hidden': proj.collapsed ? 'true' : 'false',
+      });
+
+      if (proj.items.length === 0) {
+        itemsContainer.appendChild(
+          h('div', { className: 'gxu-proj-empty', textContent: 'Use ⋯ on any chat to add here' })
+        );
+      } else {
+        for (const item of proj.items) {
+          const isCurrent = activeConvId && item.convId === activeConvId;
+          const link = h(
+            'a',
+            {
+              className: 'gxu-proj-chat-link',
+              href: buildConversationHref(item.convId),
+              title: item.title,
+            },
+            [
+              h('span', { className: 'gxu-proj-chat-dot', style: `background:${proj.color}` }),
+              h('span', { className: 'gxu-proj-chat-title', textContent: item.title }),
+            ]
+          );
+          link.addEventListener('click', (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
+            e.preventDefault();
+            e.stopPropagation();
+            navigateToConversation(item.convId);
+          });
+
+          const removeBtn = h(
+            'button',
+            {
+              type: 'button',
+              className: 'gxu-proj-icon-btn gxu-proj-chat-remove',
+              title: `Remove from ${proj.name}`,
+            },
+            [makeCloseSvg()]
+          );
+          removeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            removeConversationFromProjects(item.convId);
+          });
+
+          const chatRow = h(
+            'div',
+            {
+              className: 'gxu-proj-chat-row',
+              'data-active': isCurrent ? 'true' : 'false',
+              'data-conv-id': item.convId,
+            },
+            [link, removeBtn]
+          );
+          itemsContainer.appendChild(chatRow);
+        }
+      }
+
+      folderEl.appendChild(row);
+      folderEl.appendChild(itemsContainer);
+      projectsListEl.appendChild(folderEl);
+    }
+  }
+
+  function mountProjectsSection() {
+    createProjectsSectionDOM();
+    ensureProjectStateLoaded();
+    const anchor = findProjectsMountAnchor();
+    if (!anchor) {
+      setAttrIfChanged(projectsSectionEl, 'data-hidden', 'true');
+      return false;
+    }
+
+    setAttrIfChanged(projectsSectionEl, 'data-hidden', anchor.collapsed ? 'true' : 'false');
+    if (projectsSectionEl.parentElement !== anchor.parent || projectsSectionEl.nextElementSibling !== anchor.before) {
+      anchor.parent.insertBefore(projectsSectionEl, anchor.before);
+    }
+    syncProjectTitlesFromDom();
+    renderProjectsSection(false);
+    syncNativeConversationDots(false);
+    return true;
+  }
+
+  function syncNativeConversationDots(force = false) {
+    const state = ensureProjectStateLoaded();
+    const convToProj = new Map();
+    for (const p of state.projects) {
+      for (const it of p.items) {
+        convToProj.set(it.convId, p);
+      }
+    }
+    const links = Array.from(
+      document.querySelectorAll?.(
+        'aside[data-test-id="side-nav"] a[href*="/app/"], bard-sidenav a[href*="/app/"], side-navigation-v2 a[href*="/app/"], conversations-list a[href*="/app/"]'
+      ) || []
+    ).filter((a) => !projectsSectionEl?.contains?.(a));
+
+    const sig = `${convToProj.size}:${links.length}:${Array.from(convToProj.entries()).map(([k, p]) => `${k}=${p.color}`).join(',')}`;
+    if (!force && sig === lastConvDotsSig) return;
+    lastConvDotsSig = sig;
+
+    for (const a of links) {
+      const convId = normalizeConversationId(a.getAttribute?.('href') || '');
+      const proj = convId ? convToProj.get(convId) : null;
+      const existingDot = a.querySelector?.('.gxu-conv-project-dot');
+      if (!proj) {
+        existingDot?.remove?.();
+        continue;
+      }
+      if (existingDot) {
+        if (existingDot.getAttribute('data-project-id') !== proj.id || existingDot.getAttribute('title') !== `Project: ${proj.name}`) {
+          existingDot.setAttribute('data-project-id', proj.id);
+          existingDot.setAttribute('title', `Project: ${proj.name}`);
+          existingDot.style.background = proj.color;
+        }
+      } else {
+        const dot = h('span', {
+          className: 'gxu-conv-project-dot',
+          'data-project-id': proj.id,
+          title: `Project: ${proj.name}`,
+          style: `background:${proj.color}`,
+        });
+        if (a.firstChild) a.insertBefore(dot, a.firstChild);
+        else a.appendChild(dot);
+      }
+    }
+  }
+
+  function extractConversationFromRow(rowEl) {
+    if (!rowEl) return null;
+    const link = rowEl.matches?.('a[href*="/app/"]') ? rowEl : rowEl.querySelector?.('a[href*="/app/"]');
+    const convId =
+      normalizeConversationId(link?.getAttribute?.('href') || '') ||
+      normalizeConversationId(rowEl.getAttribute?.('data-conversation-id') || '') ||
+      normalizeConversationId(rowEl.querySelector?.('[data-conversation-id]')?.getAttribute?.('data-conversation-id') || '');
+    if (!convId) return null;
+    const rawTitle = link
+      ? link.innerText || link.textContent || link.getAttribute?.('aria-label') || ''
+      : rowEl.innerText || rowEl.textContent || '';
+    const title = stripMaterialIconLigatures(rawTitle) || `Chat ${convId.slice(0, 6)}`;
+    return {
+      convId,
+      href: buildConversationHref(convId),
+      title: title.slice(0, 120),
+    };
+  }
+
+  function isSidebarConversationMenu(menuEl) {
+    if (!menuEl) return false;
+    const items = Array.from(menuEl.querySelectorAll?.('button, [role="menuitem"], a') || []);
+    if (items.length === 0) return false;
+    const labels = items.map((el) => (el.textContent || '').trim());
+    const hasPinAndDelete =
+      labels.some((t) => /pin|置顶|固定/i.test(t)) &&
+      labels.some((t) => /delete|删除/i.test(t));
+    if (!hasPinAndDelete) return false;
+    if (menuEl.getBoundingClientRect) {
+      const r = menuEl.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        return r.left < (window.innerWidth || 1200) * 0.5;
+      }
+    }
+    return Boolean(lastSidebarMenuConv && Date.now() - lastSidebarMenuConv.at < 4000);
+  }
+
+  function cloneMenuItemWithLabel(container, id, labelText, iconName) {
+    const existingItems = Array.from(container.children || []);
+    const templateItem =
+      existingItems.find((el) => /pin|rename|download|export/i.test((el.textContent || '').trim())) ||
+      existingItems[0];
+
+    if (templateItem && typeof templateItem.cloneNode === 'function') {
+      const itemBtn = templateItem.cloneNode(true);
+      itemBtn.id = id;
+      itemBtn.removeAttribute?.('data-test-id');
+      itemBtn.removeAttribute?.('jslog');
+      itemBtn.removeAttribute?.('aria-describedby');
+
+      const iconEl = itemBtn.querySelector?.('mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded');
+      if (iconEl) {
+        const hasFonticon = Boolean(iconEl.hasAttribute?.('fonticon'));
+        const hasMatName = Boolean(iconEl.hasAttribute?.('data-mat-icon-name'));
+        if (hasFonticon) iconEl.setAttribute('fonticon', iconName);
+        if (hasMatName) iconEl.setAttribute('data-mat-icon-name', iconName);
+        const hasSvg = Boolean(iconEl.querySelector?.('svg'));
+        if (hasSvg) {
+          clearChildren(iconEl);
+          iconEl.appendChild(makeFolderSvg('currentColor'));
+        } else {
+          iconEl.textContent = hasFonticon ? '' : iconName;
+        }
+      }
+
+      const labelEl = itemBtn.querySelector?.('.mat-mdc-menu-item-text, .mdc-list-item__primary-text');
+      if (labelEl) {
+        labelEl.textContent = labelText;
+      } else {
+        const walker = typeof document.createTreeWalker === 'function' ? document.createTreeWalker(itemBtn, 4) : null;
+        const textNodes = [];
+        while (walker?.nextNode?.()) {
+          const n = walker.currentNode;
+          if (n.parentElement?.closest?.('mat-icon')) continue;
+          const t = (n.textContent || '').trim();
+          if (t) textNodes.push({ node: n, text: t, hidden: Boolean(n.parentElement?.closest?.('[aria-hidden="true"]')) });
+        }
+        const iconLigatureNode = textNodes.find((x) => x.hidden || /^[a-z][a-z0-9_]*$/.test(x.text));
+        if (iconLigatureNode) {
+          iconLigatureNode.node.textContent = iconName;
+        }
+        const labelNode =
+          textNodes.find((x) => !x.hidden && !/^[a-z][a-z0-9_]*$/.test(x.text)) ||
+          textNodes[textNodes.length - 1];
+        if (labelNode) {
+          labelNode.node.textContent = labelText;
+        } else {
+          itemBtn.textContent = labelText;
+        }
+      }
+      return itemBtn;
+    }
+
+    return h(
+      'button',
+      {
+        type: 'button',
+        role: 'menuitem',
+        className: 'mat-mdc-menu-item mat-focus-indicator gxu-menu-export-item--fallback',
+        id,
+      },
+      [makeFolderSvg('currentColor'), h('span', { className: 'mat-mdc-menu-item-text', textContent: labelText })]
+    );
+  }
+
+  function syncMenuProjectItem() {
+    const menus = Array.from(
+      document.querySelectorAll?.('[role="menu"], .mat-mdc-menu-panel, .mat-menu-panel') || []
+    );
+    for (const menu of menus) {
+      const container = menu.querySelector?.('.mat-mdc-menu-content, .mat-menu-content') || menu;
+      if (container.querySelector?.('#gxu-menu-project-item')) continue;
+
+      let convInfo = null;
+      if (isTopRightConversationMenu(menu)) {
+        convInfo = getCurrentConversationInfo();
+      } else if (isSidebarConversationMenu(menu) && lastSidebarMenuConv && Date.now() - lastSidebarMenuConv.at < 8000) {
+        convInfo = lastSidebarMenuConv.info;
+      }
+      if (!convInfo) continue;
+
+      const currentProj = findProjectByConversation(convInfo.convId);
+      const label = currentProj ? `Project: ${currentProj.name}` : 'Move to Project';
+      const itemBtn = cloneMenuItemWithLabel(container, 'gxu-menu-project-item', label, 'folder');
+
+      itemBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const rect = menu.getBoundingClientRect?.() || { left: 260, top: 200, bottom: 232 };
+        closeActiveMenuOverlay();
+        setTimeout(() => {
+          openProjectPickerForConversation(convInfo, rect);
+        }, 40);
+      });
+
+      const existingItems = Array.from(container.children || []);
+      const deleteItem = existingItems.find((el) => /delete|删除/i.test((el.textContent || '').trim()));
+      if (deleteItem) {
+        container.insertBefore(itemBtn, deleteItem);
+      } else {
+        container.appendChild(itemBtn);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Generation Completion Watcher & Lifecycle Orchestration
   // ---------------------------------------------------------------------------
 
@@ -3076,8 +4832,14 @@
       node === popoverEl ||
       node === railEl ||
       node === cardEl ||
+      node === projectsSectionEl ||
+      node === projectPickerEl ||
+      node === projectActionsMenuEl ||
+      node === projectModalBackdropEl ||
       node.id === 'gxu-menu-export-md' ||
-      node.id === STYLE_ID
+      node.id === 'gxu-menu-project-item' ||
+      node.id === STYLE_ID ||
+      node.classList?.contains?.('gxu-conv-project-dot')
     ) {
       return true;
     }
@@ -3085,7 +4847,11 @@
       badgeEl?.contains?.(node) ||
       popoverEl?.contains?.(node) ||
       railEl?.contains?.(node) ||
-      cardEl?.contains?.(node)
+      cardEl?.contains?.(node) ||
+      projectsSectionEl?.contains?.(node) ||
+      projectPickerEl?.contains?.(node) ||
+      projectActionsMenuEl?.contains?.(node) ||
+      projectModalBackdropEl?.contains?.(node)
     );
   }
 
@@ -3093,10 +4859,7 @@
     if (!Array.isArray(mutations) || mutations.length === 0) return true;
     for (const m of mutations) {
       if (isOwnNode(m.target)) continue;
-      if (
-        m.type === 'childList' &&
-        (m.target === document.body || m.target === document.head || m.target === document.documentElement)
-      ) {
+      if (m.type === 'childList') {
         const touched = [
           ...Array.from(m.addedNodes || []),
           ...Array.from(m.removedNodes || []),
@@ -3136,9 +4899,11 @@
     const nextAccount = getAccountIndex(lastHref);
     if (nextAccount !== prevAccount) {
       currentQuota = loadCachedQuota(nextAccount);
+      loadProjectState(nextAccount);
       renderQuotaUI();
       refreshQuota({ force: true });
     }
+    renderProjectsSection(false);
     return true;
   }
 
@@ -3150,9 +4915,11 @@
       const navigated = handleUrlTransitionIfNeeded();
       syncTheme();
       mountQuotaWidget();
+      mountProjectsSection();
       syncWorkspaceModeUI();
       syncTimeline();
       syncMenuExportItem();
+      syncMenuProjectItem();
       checkGenerationTransition();
       if (!navigated) {
         ensureHighThinkingLevel();
@@ -3167,8 +4934,10 @@
 
     const acct = getAccountIndex();
     currentQuota = loadCachedQuota(acct);
+    loadProjectState(acct);
 
     mountQuotaWidget();
+    mountProjectsSection();
     syncWorkspaceModeUI();
     renderQuotaUI();
     syncTimeline();
@@ -3178,6 +4947,7 @@
     const observer = new MutationObserver((mutations) => {
       if (!hasExternalMutation(mutations)) return;
       syncMenuExportItem();
+      syncMenuProjectItem();
       scheduleUISync();
     });
     observer.observe(document.documentElement, {
@@ -3193,6 +4963,7 @@
         const t = e?.target;
         if (t && (t.matches?.(SIDENAV_SELECTOR) || t.closest?.(SIDENAV_SELECTOR))) {
           mountQuotaWidget();
+          mountProjectsSection();
           if (popoverOpen) positionPopover();
         }
       },
@@ -3202,10 +4973,53 @@
     window.addEventListener('resize', () => {
       updateTimelinePosition();
       mountQuotaWidget();
+      mountProjectsSection();
       if (popoverOpen) positionPopover();
     });
 
     window.addEventListener('popstate', scheduleUISync);
+
+    window.addEventListener('storage', (e) => {
+      if (e?.key === STORAGE_KEYS.projectsPrefix + getAccountIndex()) {
+        loadProjectState(getAccountIndex());
+        renderProjectsSection(true);
+        syncNativeConversationDots(true);
+      }
+    });
+
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        const target = e?.target;
+        // Close floating project pickers/menus on outside press
+        if (
+          target &&
+          !projectPickerEl?.contains?.(target) &&
+          !projectActionsMenuEl?.contains?.(target) &&
+          !projectsSectionEl?.contains?.(target)
+        ) {
+          closeProjectPopups();
+        }
+        // Capture which sidebar conversation's ⋯ button was clicked so syncMenuProjectItem knows its target
+        const row = target?.closest?.('[data-test-id="conversation"], gem-nav-list-item');
+        if (row && !projectsSectionEl?.contains?.(row)) {
+          const info = extractConversationFromRow(row);
+          if (info) {
+            lastSidebarMenuConv = { info, at: Date.now() };
+          }
+        }
+      },
+      true
+    );
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeProjectPopups();
+        if (projectModalBackdropEl?.getAttribute('data-open') === 'true') {
+          projectModalBackdropEl.setAttribute('data-open', 'false');
+        }
+      }
+    });
 
     document.addEventListener(
       'click',
@@ -3290,6 +5104,17 @@
       getWorkspaceMode,
       classifyThinkingLevelItem,
       isModelOptionItem,
+      createProject,
+      updateProject,
+      deleteProject,
+      assignConversationToProject,
+      removeConversationFromProjects,
+      findProjectByConversation,
+      mountProjectsSection,
+      syncMenuProjectItem,
+      exportProjectsJson,
+      importProjectsJson,
+      loadProjectState,
     });
   }
 
