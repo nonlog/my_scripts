@@ -481,9 +481,9 @@ function createMiniDOM({
   return { hookApi, document, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v1.4.0 uses English UI labels, matches metadata, disables child pointer-events, and avoids innerHTML', () => {
-  assert.match(scriptSource, /@version\s+1\.4\.0/);
-  assert.match(metaSource, /@version\s+1\.4\.0/);
+test('v1.4.1 uses English UI labels, matches metadata, disables child pointer-events, and avoids innerHTML', () => {
+  assert.match(scriptSource, /@version\s+1\.4\.1/);
+  assert.match(metaSource, /@version\s+1\.4\.1/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /Gemini 用量限额|5 小时限额|周限额|后重置/, 'UI labels must be English');
   assert.match(scriptSource, /\.gxu-avatar-quota\s+\*\s*\{[\s\S]*?pointer-events:\s*none;/);
@@ -1128,6 +1128,13 @@ test('mounts Sidebar Projects above conversations on React/Base-UI, supports CRU
   const injected = sidebarMenu.querySelector('#gxu-menu-project-item');
   assert.ok(injected, 'Move to Project item injected into sidebar conversation menu');
   assert.match(injected.textContent, /Project: VPS/);
+  assert.ok(injected.querySelector('.gxu-submenu-arrow'), 'renders right submenu arrow indicator');
+
+  // Hovering injected item opens cascading submenu directly next to the parent menu
+  injected.dispatch('mouseenter');
+  const picker = env.document.getElementById('gxu-project-picker');
+  assert.equal(picker.getAttribute('data-open'), 'true', 'hover opens cascading project submenu');
+  assert.equal(picker.getAttribute('data-submenu'), 'true', 'marked as submenu');
 
   // Export & re-import JSON backup after deleting projects
   const exported = env.hookApi.exportProjectsJson();
