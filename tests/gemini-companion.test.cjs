@@ -490,14 +490,15 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v1.9.0 keeps Gemini Companion identity, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.0.0 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+1\.9\.0/);
-  assert.match(metaSource, /@version\s+1\.9\.0/);
+  assert.match(scriptSource, /@version\s+2\.0\.0/);
+  assert.match(metaSource, /@version\s+2\.0\.0/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
+  assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
   assert.match(scriptSource, /\.gxu-avatar-quota\s+\*\s*\{[\s\S]*?pointer-events:\s*none;/);
   assert.match(scriptSource, /Usage limits/);
   assert.match(scriptSource, /5-hour limit/);
@@ -821,11 +822,11 @@ test('injects Export Markdown into top-right conversation menu without polluting
   assert.deepEqual(labels, ['Pin', 'Rename', 'Download PDF', 'Export to Docs', 'Export Markdown', 'Delete']);
   env.hookApi.setLanguagePreference('zh');
   assert.equal(topRightMenu.querySelector('#gxu-menu-export-md').textContent, '导出 Markdown');
-  assert.equal(topRightMenu.querySelector('#gxu-menu-project-item').getAttribute('aria-label'), '移至项目');
+  assert.equal(topRightMenu.querySelector('#gxu-menu-project-item').getAttribute('aria-label'), '添加到项目');
   assert.ok(topRightMenu.children.some((item) => item.textContent === 'Download PDF'));
   env.hookApi.setLanguagePreference('en');
   assert.equal(topRightMenu.querySelector('#gxu-menu-export-md').textContent, 'Export Markdown');
-  assert.equal(topRightMenu.querySelector('#gxu-menu-project-item').getAttribute('aria-label'), 'Move to Project');
+  assert.equal(topRightMenu.querySelector('#gxu-menu-project-item').getAttribute('aria-label'), 'Add to project');
 });
 
 test('skips hollow agent/system user-query shells while keeping genuine attachment-only user turns', () => {
@@ -1221,8 +1222,9 @@ test('mounts Sidebar Projects above conversations on React/Base-UI, supports CRU
   });
   assert.equal(env.hookApi.findProjectByConversation('c919fcece40da601')?.id, p1.id);
   assert.equal(projSection.querySelector('.gxu-proj-chat-dot'), null, 'keeps upstream removal of project-chat dots');
-  assert.equal(convLink.getAttribute('data-gxu-proj-dot'), 'true', 'sets CSS-only project dot attribute on native sidebar link without mutating React children');
+  assert.equal(convLink.getAttribute('data-gxu-proj-dot'), null, 'keeps All conversation rows 100% pure native without colored bars');
   assert.equal(convLink.querySelector('.gxu-conv-project-dot'), null, 'never appends child DOM nodes inside React conversation link');
+  assert.ok(env.document.getElementById('gxu-proj-new-row'), 'renders native + New project pill row above folders');
 
   // Moving to p2 automatically removes from p1
   env.hookApi.assignConversationToProject(p2.id, {
@@ -1231,21 +1233,18 @@ test('mounts Sidebar Projects above conversations on React/Base-UI, supports CRU
   });
   assert.equal(env.hookApi.findProjectByConversation('c919fcece40da601')?.id, p2.id);
 
-  // A replaced native link must receive its dot even when the link count is unchanged.
+  // Any legacy dot attributes on native links are stripped cleanly
   const replacementLink = env.document.createElement('a');
   replacementLink.setAttribute('href', '/app/c919fcece40da601');
   replacementLink.setAttribute('data-conversation-id', 'c_c919fcece40da601');
+  replacementLink.setAttribute('data-gxu-proj-dot', 'true');
   convRow.removeChild(convLink);
   convRow.appendChild(replacementLink);
   env.hookApi.syncNativeConversationDots();
-  assert.equal(replacementLink.getAttribute('data-gxu-proj-dot'), 'true');
-  assert.equal(replacementLink.style._props.get('--gxu-proj-color'), '#34a853');
+  assert.equal(replacementLink.getAttribute('data-gxu-proj-dot'), null);
   assert.equal(replacementLink.children.length, 0, 'keeps React-owned link children untouched');
-  env.hookApi.updateProject(p2.id, { color: '#fbbc04' });
-  env.hookApi.syncNativeConversationDots();
-  assert.equal(replacementLink.style._props.get('--gxu-proj-color'), '#fbbc04');
 
-  // Inject "Project: VPS" into sidebar conversation menu
+  // Inject single-line "Add to project" + "Remove from VPS" into sidebar conversation menu
   env.document.dispatch('pointerdown', { target: convRow });
   const sidebarMenu = env.document.createElement('div');
   sidebarMenu.setAttribute('role', 'menu');
@@ -1261,11 +1260,14 @@ test('mounts Sidebar Projects above conversations on React/Base-UI, supports CRU
 
   env.hookApi.syncMenuProjectItem();
   const injected = sidebarMenu.querySelector('#gxu-menu-project-item');
-  assert.ok(injected, 'Move to Project item injected into sidebar conversation menu');
-  assert.match(injected.textContent, /Project: VPS/);
-  assert.equal(injected.getAttribute('aria-label'), 'Project: VPS');
+  const injectedRemove = sidebarMenu.querySelector('#gxu-menu-project-remove');
+  assert.ok(injected, 'Add to project item injected into sidebar conversation menu');
+  assert.equal(injected.querySelector('.gxu-native-menu-label').textContent, 'Add to project');
+  assert.equal(injected.getAttribute('aria-label'), 'Add to project');
   assert.equal(injected.getAttribute('aria-labelledby'), null);
   assert.ok(injected.querySelector('.gxu-submenu-arrow'), 'renders right submenu arrow indicator');
+  assert.ok(injectedRemove, 'Remove from project item injected when conversation is assigned');
+  assert.equal(injectedRemove.getAttribute('aria-label'), 'Remove from VPS');
 
   // Hovering injected item opens cascading submenu directly next to the parent menu
   injected.dispatch('mouseenter');

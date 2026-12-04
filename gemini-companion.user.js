@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      1.9.0
-// @description  Gemini Web companion: 5h/weekly usage quotas, sidebar Projects (63 deduplicated Google Lumi SVG vector icons for Android/Windows/Terminal/VPS/Gateway/Serverless/Memory, sidenav-island-host support, new-chat-in-project, active project highlight, Replace Notebooks & WebDAV sync), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
+// @version      2.0.0
+// @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
 // @supportURL   https://github.com/nonlog/my_scripts/issues
@@ -231,7 +231,7 @@
     syncTimeline();
     renderProjectsSection(true);
     syncNativeConversationDots();
-    for (const item of document.querySelectorAll('#gxu-menu-export-md, #gxu-menu-project-item')) item.remove();
+    for (const item of document.querySelectorAll('#gxu-menu-export-md, #gxu-menu-project-item, #gxu-menu-project-remove')) item.remove();
     syncMenuExportItem();
     syncMenuProjectItem();
   }
@@ -503,19 +503,25 @@
     const style = h('style', { id: STYLE_ID });
     style.textContent = `
       :root {
-        --gxu-font: 'Google Sans', 'Google Sans Text', Roboto, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        --gxu-font: 'Google Sans Flex', 'Google Sans Text', 'Google Sans', Roboto, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
         --gxu-text-primary: #1f1f1f;
-        --gxu-text-secondary: #5f6368;
+        --gxu-text-secondary: #444746;
         --gxu-text-muted: #747775;
-        --gxu-surface: rgba(255, 255, 255, 0.97);
-        --gxu-surface-hover: rgba(68, 71, 70, 0.08);
-        --gxu-border: rgba(68, 71, 70, 0.13);
-        --gxu-shadow: 0 8px 28px rgba(0, 0, 0, 0.10), 0 1px 4px rgba(0, 0, 0, 0.05);
+        --gxu-surface: #ffffff;
+        --gxu-dialog-bg: #f8fafd;
+        --gxu-surface-container: #f0f4f9;
+        --gxu-surface-hover: rgba(31, 31, 31, 0.08);
+        --gxu-pill-active: #d3e3fd;
+        --gxu-pill-active-text: #041e49;
+        --gxu-tonal-bg: #d3e3fd;
+        --gxu-tonal-text: #041e49;
+        --gxu-border: rgba(68, 71, 70, 0.16);
+        --gxu-shadow: 0 8px 24px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
         --gxu-track: rgba(68, 71, 70, 0.14);
         --gxu-accent-5h: #0b57d0;
-        --gxu-accent-wk: #4c8df6;
+        --gxu-accent-wk: #1a73e8;
         --gxu-accent-warn: #d97706;
-        --gxu-accent-high: #d93025;
+        --gxu-accent-high: #b3261e;
         --gxu-tick-idle: rgba(68, 71, 70, 0.28);
         --gxu-tick-hover: rgba(31, 31, 31, 0.62);
         --gxu-tick-active: #1f1f1f;
@@ -526,10 +532,16 @@
         --gxu-text-primary: #e3e3e3;
         --gxu-text-secondary: #c4c7c5;
         --gxu-text-muted: #8e918f;
-        --gxu-surface: rgba(36, 38, 41, 0.97);
-        --gxu-surface-hover: rgba(196, 199, 197, 0.10);
-        --gxu-border: rgba(255, 255, 255, 0.11);
-        --gxu-shadow: 0 10px 32px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.24);
+        --gxu-surface: #1f1f1f;
+        --gxu-dialog-bg: #1e1f20;
+        --gxu-surface-container: #282a2c;
+        --gxu-surface-hover: rgba(255, 255, 255, 0.08);
+        --gxu-pill-active: #282a2c;
+        --gxu-pill-active-text: #e3e3e3;
+        --gxu-tonal-bg: #004a77;
+        --gxu-tonal-text: #c2e7ff;
+        --gxu-border: rgba(255, 255, 255, 0.12);
+        --gxu-shadow: 0 8px 28px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.30);
         --gxu-track: rgba(196, 199, 197, 0.18);
         --gxu-accent-5h: #a8c7fa;
         --gxu-accent-wk: #7cacf8;
@@ -644,13 +656,12 @@
       .gxu-quota-popover {
         position: fixed;
         z-index: 2200;
-        width: 272px;
-        padding: 14px 15px;
-        border-radius: 16px;
+        width: 284px;
+        padding: 16px 18px;
+        border-radius: 24px;
         background: var(--gxu-surface);
-        border: 1px solid var(--gxu-border);
+        border: none;
         box-shadow: var(--gxu-shadow);
-        backdrop-filter: blur(14px);
         font-family: var(--gxu-font);
         font-variant-numeric: tabular-nums;
         color: var(--gxu-text-primary);
@@ -873,14 +884,13 @@
       .gxu-timeline-card {
         position: fixed;
         z-index: 2150;
-        width: 292px;
+        width: 296px;
         max-width: calc(100vw - 80px);
-        padding: 12px 14px;
-        border-radius: 14px;
+        padding: 14px 16px;
+        border-radius: 20px;
         background: var(--gxu-surface);
-        border: 1px solid var(--gxu-border);
+        border: none;
         box-shadow: var(--gxu-shadow);
-        backdrop-filter: blur(14px);
         font-family: var(--gxu-font);
         color: var(--gxu-text-primary);
         cursor: pointer;
@@ -1062,15 +1072,16 @@
       }
 
       /* ------------------------------------------------------------------- */
-      /* Sidebar Projects Section & Floating Pickers/Modals                  */
+      /* Sidebar Projects Section & Native M3 Menus / Dialogs                */
       /* ------------------------------------------------------------------- */
       .gxu-projects-section {
         display: flex;
         flex-direction: column;
         width: 100%;
-        padding: 8px 8px 4px;
+        margin: 12px 0 4px;
+        padding: 0;
         box-sizing: border-box;
-        font-family: "Google Sans Flex", "Google Sans Text", "Google Sans", var(--gxu-font);
+        font-family: var(--gxu-font);
         color: var(--gxu-text-primary);
       }
 
@@ -1083,7 +1094,7 @@
         align-items: center;
         justify-content: space-between;
         height: 32px;
-        padding: 0 6px 0 10px;
+        padding: 0 10px 0 16px;
         margin-bottom: 2px;
         user-select: none;
       }
@@ -1094,14 +1105,15 @@
         background: transparent;
         color: var(--gxu-text-secondary);
         font-family: inherit;
-        font-size: 13px;
+        font-size: 14px;
         font-weight: 500;
-        padding: 2px 6px 2px 0;
+        line-height: 20px;
+        padding: 4px 6px 4px 0;
         cursor: pointer;
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        border-radius: 8px;
+        border-radius: 9999px;
         transition: color 120ms ease;
       }
 
@@ -1112,6 +1124,7 @@
       .gxu-proj-chevron {
         transition: transform 150ms ease;
         flex: 0 0 auto;
+        opacity: 0.85;
       }
 
       .gxu-proj-chevron[data-collapsed="true"] {
@@ -1122,6 +1135,13 @@
         display: inline-flex;
         align-items: center;
         gap: 2px;
+        opacity: 0.72;
+        transition: opacity 120ms ease;
+      }
+
+      .gxu-proj-header:hover .gxu-proj-header-actions,
+      .gxu-proj-header:focus-within .gxu-proj-header-actions {
+        opacity: 1;
       }
 
       .gxu-proj-icon-btn {
@@ -1129,10 +1149,10 @@
         border: none;
         background: transparent;
         color: var(--gxu-text-secondary);
-        width: 24px;
-        height: 24px;
+        width: 28px;
+        height: 28px;
         padding: 0;
-        border-radius: 6px;
+        border-radius: 9999px;
         cursor: pointer;
         display: inline-flex;
         align-items: center;
@@ -1156,7 +1176,7 @@
       .gxu-proj-list {
         display: flex;
         flex-direction: column;
-        gap: 1px;
+        gap: 2px;
       }
 
       .gxu-proj-list[data-hidden="true"] {
@@ -1167,25 +1187,35 @@
         appearance: none;
         border: none;
         background: transparent;
-        color: var(--gxu-text-secondary);
+        color: var(--gxu-text-primary);
         font-family: var(--gxu-font);
-        font-size: 13px;
+        font-size: 14px;
         font-weight: 400;
-        height: 32px;
-        width: 100%;
-        padding: 0 10px;
-        border-radius: 8px;
+        line-height: 20px;
+        height: 36px;
+        width: calc(100% - 16px);
+        margin: 0 8px;
+        padding: 0 12px;
+        border-radius: 9999px;
         cursor: pointer;
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 12px;
         text-align: left;
         box-sizing: border-box;
-        transition: background-color 120ms ease, color 120ms ease;
+        transition: background-color 120ms ease;
+      }
+
+      .gxu-proj-new-row svg {
+        color: var(--gxu-text-secondary);
+        flex: 0 0 auto;
       }
 
       .gxu-proj-new-row:hover {
         background: var(--gxu-surface-hover);
+      }
+
+      .gxu-proj-new-row:hover svg {
         color: var(--gxu-text-primary);
       }
 
@@ -1197,8 +1227,9 @@
       .gxu-proj-row {
         display: flex;
         align-items: center;
-        height: 32px;
-        padding: 0 6px 0 10px;
+        height: 36px;
+        margin: 0 8px;
+        padding: 0 6px 0 12px;
         border-radius: 9999px;
         cursor: pointer;
         gap: 6px;
@@ -1211,17 +1242,18 @@
       }
 
       .gxu-proj-row[data-active="true"] {
-        background: var(--gxu-surface-hover);
+        background: var(--gxu-pill-active);
       }
 
-      .gxu-proj-row[data-active="true"] .gxu-proj-name {
-        font-weight: 600;
-        color: var(--gxu-text-primary);
+      .gxu-proj-row[data-active="true"] .gxu-proj-name,
+      .gxu-proj-row[data-active="true"] .gxu-proj-folder-icon {
+        font-weight: 500;
+        color: var(--gxu-pill-active-text);
       }
 
       .gxu-proj-row[data-active="true"] .gxu-proj-count {
-        font-weight: 600;
-        color: var(--gxu-text-primary);
+        color: var(--gxu-pill-active-text);
+        opacity: 0.78;
       }
 
       .gxu-proj-row-main {
@@ -1229,23 +1261,38 @@
         min-width: 0;
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 12px;
         height: 100%;
       }
 
       .gxu-proj-folder-icon {
-        flex: 0 0 auto;
+        flex: 0 0 20px;
         width: 20px;
         height: 20px;
+        color: var(--gxu-text-secondary);
         display: inline-flex;
         align-items: center;
         justify-content: center;
+        transition: color 120ms ease;
+      }
+
+      .gxu-proj-row:hover .gxu-proj-folder-icon {
+        color: var(--gxu-text-primary);
+      }
+
+      .gxu-proj-title-group {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: inline-flex;
+        align-items: baseline;
+        gap: 5px;
       }
 
       .gxu-proj-name {
-        flex: 1 1 auto;
+        flex: 0 1 auto;
         min-width: 0;
         font-size: 14px;
+        line-height: 20px;
         font-weight: 400;
         color: var(--gxu-text-primary);
         white-space: nowrap;
@@ -1255,17 +1302,18 @@
 
       .gxu-proj-count {
         flex: 0 0 auto;
-        font-size: 11px;
+        font-size: 13px;
+        line-height: 20px;
         font-variant-numeric: tabular-nums;
         color: var(--gxu-text-muted);
-        padding: 0 4px;
       }
 
       .gxu-proj-row-actions {
         display: none;
         align-items: center;
-        gap: 1px;
+        gap: 2px;
         flex: 0 0 auto;
+        margin-left: auto;
       }
 
       .gxu-proj-row:hover .gxu-proj-row-actions,
@@ -1276,14 +1324,16 @@
       .gxu-proj-new-chat,
       .gxu-proj-more {
         flex: 0 0 auto;
+        width: 26px;
+        height: 26px;
       }
 
       .gxu-proj-items {
         display: flex;
         flex-direction: column;
         gap: 1px;
-        padding-left: 14px;
-        margin: 1px 0 3px;
+        margin: 1px 8px 4px;
+        padding-left: 20px;
       }
 
       .gxu-proj-items[data-hidden="true"] {
@@ -1291,17 +1341,17 @@
       }
 
       .gxu-proj-empty {
-        font-size: 11.5px;
+        font-size: 12.5px;
         color: var(--gxu-text-muted);
-        padding: 4px 10px 6px;
+        padding: 6px 12px 8px;
         user-select: none;
       }
 
       .gxu-proj-chat-row {
         display: flex;
         align-items: center;
-        height: 30px;
-        padding: 0 6px 0 10px;
+        height: 32px;
+        padding: 0 6px 0 12px;
         border-radius: 9999px;
         gap: 4px;
         box-sizing: border-box;
@@ -1313,7 +1363,7 @@
       }
 
       .gxu-proj-chat-row[data-active="true"] {
-        background: var(--gxu-surface-hover);
+        background: var(--gxu-pill-active);
       }
 
       .gxu-proj-chat-link,
@@ -1324,26 +1374,19 @@
         min-width: 0;
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 8px;
         height: 100%;
         text-decoration: none !important;
         color: var(--gxu-text-primary) !important;
-        font-size: 13px;
+        font-size: 13.5px;
+        line-height: 20px;
         font-weight: 400;
       }
 
       .gxu-proj-chat-row[data-active="true"] .gxu-proj-chat-link,
       .gxu-proj-chat-row[data-active="true"] .gxu-proj-chat-link:visited {
-        font-weight: 600;
-        color: var(--gxu-text-primary) !important;
-      }
-
-      .gxu-proj-chat-dot {
-        width: 5px;
-        height: 5px;
-        border-radius: 50%;
-        flex: 0 0 auto;
-        opacity: 0.85;
+        font-weight: 500;
+        color: var(--gxu-pill-active-text) !important;
       }
 
       .gxu-proj-chat-title {
@@ -1357,8 +1400,8 @@
       .gxu-proj-chat-remove {
         opacity: 0;
         flex: 0 0 auto;
-        width: 22px;
-        height: 22px;
+        width: 24px;
+        height: 24px;
       }
 
       .gxu-proj-chat-row:hover .gxu-proj-chat-remove,
@@ -1370,100 +1413,107 @@
         display: none !important;
       }
 
-      [data-gxu-dot-host="true"] {
-        position: relative !important;
-      }
-
-      [data-gxu-proj-dot="true"]::after {
-        content: '';
-        position: absolute;
-        left: 3px;
-        top: 50%;
-        transform: translateY(-50%);
-        width: 3px;
-        height: 14px;
-        border-radius: 999px;
-        background: var(--gxu-proj-color, #4285F4);
-        pointer-events: none;
-        z-index: 1;
-      }
-
       .gxu-webdav-field {
         display: flex;
         flex-direction: column;
-        gap: 4px;
-        margin-bottom: 10px;
+        gap: 6px;
+        margin-bottom: 12px;
       }
 
       .gxu-webdav-label {
-        font-size: 11.5px;
+        font-size: 12px;
         font-weight: 500;
-        color: var(--gxu-text-muted);
+        color: var(--gxu-text-secondary);
       }
 
       .gxu-webdav-check {
         display: flex;
         align-items: center;
-        gap: 8px;
-        font-size: 13px;
+        gap: 10px;
+        font-size: 13.5px;
         color: var(--gxu-text-primary);
-        margin: 6px 0 10px;
+        margin: 4px 0 8px;
         cursor: pointer;
       }
 
       .gxu-webdav-status {
-        font-size: 12px;
-        color: var(--gxu-text-muted);
-        min-height: 16px;
-        margin-bottom: 10px;
+        font-size: 12.5px;
+        color: var(--gxu-text-secondary);
+        min-height: 18px;
+        margin-bottom: 6px;
         word-break: break-word;
       }
 
       .gxu-webdav-status[data-error="true"] {
-        color: var(--gxu-danger, #d93025);
+        color: var(--gxu-accent-high);
       }
 
-      #gxu-menu-project-item {
+      /* Injected Native 3-Dot Conversation Menu Items (Single-Line Guaranteed) */
+      #gxu-menu-project-item,
+      #gxu-menu-project-remove {
         display: flex !important;
+        flex-direction: row !important;
         align-items: center !important;
         flex-wrap: nowrap !important;
         white-space: nowrap !important;
-        gap: 8px;
+        gap: 12px !important;
+        width: 100% !important;
+        min-height: 36px;
+        padding: 8px 12px;
+        border-radius: 20px;
+        border: none;
+        background: transparent;
+        color: var(--gxu-text-primary);
+        font-family: var(--gxu-font);
+        font-size: 15px;
+        font-weight: 400;
+        line-height: 20px;
+        cursor: pointer;
+        box-sizing: border-box !important;
+        text-align: left;
+        user-select: none;
       }
 
-      #gxu-menu-project-item > :not(.gxu-submenu-arrow):not(mat-icon):not(svg):not([aria-hidden="true"]),
-      #gxu-menu-project-item .mat-mdc-menu-item-text,
-      #gxu-menu-project-item .mdc-list-item__primary-text {
-        flex: 1 1 auto;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+      #gxu-menu-project-item:hover,
+      #gxu-menu-project-remove:hover {
+        background: var(--gxu-surface-hover);
+      }
+
+      #gxu-menu-project-item > svg,
+      #gxu-menu-project-remove > svg {
+        flex: 0 0 20px !important;
+        color: var(--gxu-text-secondary);
+      }
+
+      .gxu-native-menu-label {
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
       }
 
       .gxu-submenu-arrow {
-        margin-left: auto;
-        padding-left: 8px;
-        display: inline-flex;
-        align-items: center;
-        color: var(--gxu-text-muted);
-        flex: 0 0 auto;
-        flex-shrink: 0;
+        margin-left: auto !important;
+        padding-left: 4px;
+        display: inline-flex !important;
+        align-items: center !important;
+        color: var(--gxu-text-secondary);
+        flex: 0 0 auto !important;
         pointer-events: none;
       }
 
-      /* Floating Project Picker & Folder Action Menu */
+      /* Native Gemini Web Popover Menus (24px–28px pill surface, #1f1f1f dark / #fff light) */
       .gxu-floating-menu {
         position: fixed;
         z-index: 2350;
-        min-width: 210px;
-        max-width: 270px;
-        padding: 6px;
-        border-radius: 12px;
+        min-width: 224px;
+        max-width: 288px;
+        padding: 8px;
+        border-radius: 24px;
         background: var(--gxu-surface);
-        border: 1px solid var(--gxu-border);
+        border: none;
         box-shadow: var(--gxu-shadow);
-        backdrop-filter: blur(14px);
         font-family: var(--gxu-font);
         color: var(--gxu-text-primary);
         display: none;
@@ -1477,10 +1527,10 @@
       }
 
       .gxu-fm-head {
-        font-size: 11px;
-        font-weight: 600;
+        font-size: 12px;
+        font-weight: 500;
         color: var(--gxu-text-muted);
-        padding: 4px 8px 5px;
+        padding: 6px 12px 4px;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -1489,7 +1539,7 @@
       .gxu-fm-sep {
         height: 1px;
         background: var(--gxu-border);
-        margin: 4px 4px;
+        margin: 4px 8px;
       }
 
       .gxu-fm-item {
@@ -1498,25 +1548,47 @@
         background: transparent;
         color: var(--gxu-text-primary);
         font-family: var(--gxu-font);
-        font-size: 13px;
-        height: 32px;
+        font-size: 14.5px;
+        line-height: 20px;
+        font-weight: 400;
+        min-height: 36px;
         width: 100%;
-        padding: 0 8px;
-        border-radius: 8px;
+        padding: 8px 12px;
+        border-radius: 20px;
         cursor: pointer;
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 12px;
         text-align: left;
         box-sizing: border-box;
         transition: background-color 120ms ease;
+      }
+
+      .gxu-fm-item svg {
+        flex: 0 0 20px;
+        color: var(--gxu-text-secondary);
       }
 
       .gxu-fm-item:hover {
         background: var(--gxu-surface-hover);
       }
 
-      .gxu-fm-item[data-danger="true"] {
+      .gxu-fm-item:hover svg {
+        color: var(--gxu-text-primary);
+      }
+
+      .gxu-fm-item[data-selected="true"] {
+        background: var(--gxu-pill-active);
+        color: var(--gxu-pill-active-text);
+        font-weight: 500;
+      }
+
+      .gxu-fm-item[data-selected="true"] svg {
+        color: var(--gxu-pill-active-text);
+      }
+
+      .gxu-fm-item[data-danger="true"],
+      .gxu-fm-item[data-danger="true"] svg {
         color: var(--gxu-accent-high);
       }
 
@@ -1530,17 +1602,19 @@
 
       .gxu-fm-check {
         flex: 0 0 auto;
-        font-size: 12px;
+        font-size: 13px;
         color: var(--gxu-accent-5h);
         font-weight: 600;
+        display: inline-flex;
+        align-items: center;
       }
 
-      /* Project Create / Rename Modal */
+      /* Native Material 3 Dialogs (28px radius, #1e1f20 dark / #f8fafd light) */
       .gxu-modal-backdrop {
         position: fixed;
         inset: 0;
         z-index: 2450;
-        background: rgba(0, 0, 0, 0.42);
+        background: rgba(0, 0, 0, 0.52);
         display: none;
         align-items: center;
         justify-content: center;
@@ -1552,120 +1626,108 @@
       }
 
       .gxu-modal-card {
-        width: 340px;
+        width: 384px;
         max-width: calc(100vw - 32px);
-        padding: 18px 18px 16px;
-        border-radius: 16px;
-        background: var(--gxu-surface);
-        border: 1px solid var(--gxu-border);
+        padding: 24px;
+        border-radius: 28px;
+        background: var(--gxu-dialog-bg);
+        border: none;
         box-shadow: var(--gxu-shadow);
         color: var(--gxu-text-primary);
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: 14px;
         box-sizing: border-box;
       }
 
       .gxu-modal-title {
-        font-size: 15px;
-        font-weight: 600;
+        font-size: 22px;
+        line-height: 28px;
+        font-weight: 400;
         color: var(--gxu-text-primary);
       }
 
       .gxu-modal-input {
         width: 100%;
-        height: 36px;
-        padding: 0 11px;
-        border-radius: 10px;
+        height: 44px;
+        padding: 0 14px;
+        border-radius: 12px;
         border: 1px solid var(--gxu-border);
         background: transparent;
         color: var(--gxu-text-primary);
         font-family: var(--gxu-font);
-        font-size: 13.5px;
+        font-size: 14.5px;
         box-sizing: border-box;
         outline: none;
+        transition: border-color 120ms ease, box-shadow 120ms ease;
       }
 
       .gxu-modal-input:focus {
         border-color: var(--gxu-accent-5h);
+        box-shadow: 0 0 0 1px var(--gxu-accent-5h);
       }
 
-      .gxu-modal-colors {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-
-      .gxu-color-swatch {
-        appearance: none;
-        width: 20px;
-        height: 20px;
-        border-radius: 50%;
-        border: 2px solid transparent;
-        padding: 0;
-        cursor: pointer;
-        transition: transform 120ms ease, box-shadow 120ms ease;
-      }
-
-      .gxu-color-swatch:hover {
-        transform: scale(1.12);
-      }
-
-      .gxu-color-swatch[data-selected="true"] {
-        box-shadow: 0 0 0 2px var(--gxu-surface), 0 0 0 4px var(--gxu-text-primary);
+      .gxu-modal-icon-caption {
+        font-size: 13px;
+        font-weight: 400;
+        color: var(--gxu-text-secondary);
+        margin: -2px 0 -4px;
       }
 
       .gxu-modal-icons {
         display: grid;
         grid-template-columns: repeat(7, 1fr);
         gap: 6px;
-        max-height: 296px;
+        max-height: 280px;
         overflow-y: auto;
         padding-right: 2px;
       }
 
       .gxu-icon-swatch {
         appearance: none;
-        width: 34px;
-        height: 34px;
-        border-radius: 10px;
-        border: 1px solid transparent;
+        width: 100%;
+        height: 40px;
+        border-radius: 12px;
+        border: 1px solid var(--gxu-border);
         background: transparent;
+        color: var(--gxu-text-secondary);
         display: inline-flex;
         align-items: center;
         justify-content: center;
         padding: 0;
         cursor: pointer;
-        transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease;
+        transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
       }
 
       .gxu-icon-swatch:hover {
         background: var(--gxu-surface-hover);
-        transform: scale(1.06);
+        color: var(--gxu-text-primary);
       }
 
       .gxu-icon-swatch[data-selected="true"] {
-        background: var(--gxu-surface-hover);
-        border-color: var(--gxu-accent-5h);
+        background: var(--gxu-tonal-bg);
+        color: var(--gxu-tonal-text);
+        border: 1.5px solid var(--gxu-accent-5h);
       }
 
       .gxu-modal-actions {
         display: flex;
         justify-content: flex-end;
         gap: 8px;
-        margin-top: 2px;
+        margin-top: 4px;
       }
 
       .gxu-modal-btn {
         appearance: none;
-        border: 1px solid var(--gxu-border);
+        border: none;
         background: transparent;
-        color: var(--gxu-text-primary);
+        color: var(--gxu-accent-5h);
         font-family: var(--gxu-font);
-        font-size: 13px;
+        font-size: 14px;
         font-weight: 500;
-        padding: 6px 14px;
-        border-radius: 999px;
+        height: 40px;
+        padding: 0 20px;
+        border-radius: 9999px;
         cursor: pointer;
         transition: background-color 120ms ease, opacity 120ms ease;
       }
@@ -1676,8 +1738,11 @@
 
       .gxu-modal-btn[data-primary="true"] {
         background: var(--gxu-accent-5h);
-        border-color: var(--gxu-accent-5h);
         color: #ffffff;
+      }
+
+      .gxu-modal-btn[data-primary="true"]:hover {
+        opacity: 0.92;
       }
 
       html[data-gxu-theme="dark"] .gxu-modal-btn[data-primary="true"] {
@@ -4712,73 +4777,51 @@
     return assignConversationToProject(pending.projectId, currentConv);
   }
 
-  function makeChevronSvg() {
-    return svg(
-      'svg',
-      {
-        class: 'gxu-proj-chevron',
-        viewBox: '0 0 24 24',
-        width: '13',
-        height: '13',
-        fill: 'none',
-        stroke: 'currentColor',
-        'stroke-width': '2',
-        'stroke-linecap': 'round',
-        'stroke-linejoin': 'round',
-      },
-      [svg('polyline', { points: '6 9 12 15 18 9' })]
-    );
-  }
+  const LUMI_UI_ICON_PATHS = {
+    add: ['M450 510H230q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q217.25 450 230 450h220V230q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63Q510 217.25 510 230v220h220q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37Q742.75 510 730 510H510v220q0 12.75-8.63 21.37-8.63 8.63-21.38 8.63-12.76 0-21.37-8.63Q450 742.75 450 730V510Z'],
+    chevron_down: ['M480 592.31q-6 0-11.23-2.12-5.23-2.11-9.85-6.73L275.08 399.62q-8.92-8.93-8.81-21.19 0.12-12.27 9.42-21.58 9.31-9.31 21.39-9.31 12.07 0 21.38 9.31L480 518.38l161.54-161.53q8.92-8.93 21.19-8.81 12.27 0.11 21.58 9.42 9.31 9.31 9.31 21.39 0 12.07-9.31 21.38L501.08 583.46q-4.62 4.62-9.85 6.73-5.23 2.12-11.23 2.12Z'],
+    chevron_right: ['M518.38 480 356.85 318.46q-8.93-8.92-8.81-21.19 0.11-12.27 9.42-21.58 9.31-9.31 21.39-9.31 12.07 0 21.38 9.31l183.85 183.85q4.61 4.61 6.73 9.84 2.11 5.23 2.11 11.23t-2.11 11.23q-2.12 5.23-6.73 9.85L400.23 684.92q-8.92 8.93-21.19 8.81-12.27-0.12-21.58-9.42-9.31-9.31-9.31-21.39 0-12.07 9.31-21.38L518.38 480Z'],
+    more_horiz: ['M240.23 530q-20.85 0-35.54-14.69T190 479.77q0-20.85 14.69-35.54T240.23 430q20.85 0 35.54 14.69T290.46 480.23q0 20.85-14.69 35.54T240.23 530Zm240 0q-20.85 0-35.54-14.69T430 479.77q0-20.85 14.69-35.54T480.23 430q20.85 0 35.54 14.69T530.46 480.23q0 20.85-14.69 35.54T480.23 530Zm240 0q-20.85 0-35.54-14.69T670 479.77q0-20.85 14.69-35.54T720.23 430q20.85 0 35.54 14.69T770.46 480.23q0 20.85-14.69 35.54T720.23 530Z'],
+    close: ['M480 522.46 301.23 701.23q-8.92 8.92-21.19 8.92t-21.19-8.92q-8.93-8.92-8.93-21.19t8.93-21.19L437.54 480 258.85 301.23q-8.93-8.92-8.93-21.19t8.93-21.19q8.92-8.93 21.19-8.93t21.19 8.93L480 437.54l178.77-178.69q8.92-8.93 21.19-8.93t21.19 8.93q8.93 8.92 8.93 21.19t-8.93 21.19L522.46 480l178.69 178.85q8.93 8.92 8.93 21.19t-8.93 21.19q-8.92 8.92-21.19 8.92t-21.19-8.92L480 522.46Z'],
+    check: ['M382 686.92q-6 0-11.23-2.11-5.23-2.12-9.85-6.73L195.08 512.23q-8.93-8.92-8.62-21.19 0.31-12.27 9.62-21.58 9.3-9.31 21.38-9.31 12.08 0 21.39 9.31L382 612.62l339.15-339.16q8.93-8.92 21.39-8.92t21.38 8.92q8.93 8.93 8.93 21.39t-8.93 21.38L403.08 678.08q-4.62 4.61-9.85 6.73-5.23 2.11-11.23 2.11Z'],
+    undo: ['M290 760q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q277.25 700 290 700h278.46q69.85 0 118.77-46.15Q736.15 607.69 736.15 538.46t-48.92-115.38Q638.31 376.92 568.46 376.92H274.92l84.31 84.31q8.92 8.92 8.81 21.08-0.12 12.15-9.42 21.46-9.31 8.69-21.19 8.69-11.89 0-21.2-8.69L180.92 368.46q-5.61-5.61-7.92-11.84-2.31-6.23-2.31-13.47 0-7.23 2.31-13.46 2.31-6.23 7.92-11.84l135.31-135.31q8.92-8.93 21.08-8.81 12.15 0.11 21.46 9.42 8.69 9.31 8.69 21.19 0 11.89-8.69 21.2l-83.85 83.84h293.54q94.62 0 161.16 63.66 66.53 63.65 66.53 155.42 0 91.77-66.53 155.89Q663.08 760 568.46 760H290Z'],
+    edit: ['M200 760h50.46l409.46-409.46-50.46-50.46L200 709.54V760Zm-30 60q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.37v-92.15q0-12.16 4.62-23.35 4.61-11.19 13.07-19.65L656.62 156.31q9.3-8.69 20.69-12.5 11.38-3.81 23.08-3.81 11.69 0 23.26 4.19 11.58 4.19 20.5 13.12l59.54 60.15q9.31 8.69 13.31 20.08 4 11.38 4 23.08 0 12.07-3.81 23.46-3.81 11.38-12.5 20.69L306.15 802.31q-8.46 8.46-19.65 13.07Q275.31 820 263.15 820H170Zm566.15-566.15-25.23-24.62 50.46 50.46-25.23-25.84Z'],
+    delete: ['M292.31 820q-29.92 0-51.12-21.19Q220 777.61 220 747.69V240h-20q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q187.25 180 200 180h150v-27.69q0-14.46 10.08-24.54Q370.15 117.69 384.62 117.69h190.76q14.47 0 24.54 10.08Q610 137.85 610 152.31V180h150q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37Q772.75 240 760 240h-20v507.69q0 29.92-21.19 51.12Q697.61 820 667.69 820H292.31ZM680 240H280v507.69q0 5.39 3.46 8.85t8.85 3.46h375.38q5.39 0 8.85-3.46t3.46-8.85V240ZM386.15 670q12.77 0 21.39-8.62 8.61-8.61 8.61-21.38V350q0-12.77-8.61-21.38-8.62-8.62-21.39-8.62-12.76 0-21.38 8.62-8.62 8.61-8.62 21.38v290q0 12.77 8.62 21.38 8.62 8.62 21.38 8.62Zm187.7 0q12.76 0 21.38-8.62 8.62-8.61 8.62-21.38V350q0-12.77-8.62-21.38-8.62-8.62-21.38-8.62-12.77 0-21.39 8.62-8.61 8.61-8.61 21.38v290q0 12.77 8.61 21.38 8.62 8.62 21.39 8.62ZM280 240v520-520Z'],
+    sidebar: ['M212.31 800q-29.92 0-51.12-21.19Q140 757.61 140 727.69v-495.38q0-29.92 21.19-51.12Q182.39 160 212.31 160h535.38q29.92 0 51.12 21.19Q820 202.39 820 232.31v495.38q0 29.92-21.19 51.12Q777.61 800 747.69 800H212.31ZM340 740V220H212.31q-5.39 0-8.85 3.46t-3.46 8.85v495.38q0 5.39 3.46 8.85t8.85 3.46H340Zm60 0h347.69q5.39 0 8.85-3.46t3.46-8.85v-495.38q0-5.39-3.46-8.85t-8.85-3.46H400v520Z'],
+    download: ['M480 623.08q-6 0-11.23-2.12-5.23-2.11-9.85-6.73L315.08 470.38q-8.93-8.92-8.81-21.19 0.12-12.27 9.42-21.58 9.31-9.31 21.39-9.31 12.07 0 21.38 9.31L450 519.15V190q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63Q510 177.25 510 190v329.15l91.54-91.54q8.92-8.92 21.19-8.81 12.27 0.12 21.58 9.43 9.31 9.3 9.31 21.38t-9.31 21.38L501.08 614.23q-4.62 4.62-9.85 6.73-5.23 2.12-11.23 2.12ZM252.31 800q-29.92 0-51.12-21.19Q180 757.61 180 727.69V630q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63Q240 617.25 240 630v97.69q0 5.39 3.46 8.85t8.85 3.46h455.38q5.39 0 8.85-3.46t3.46-8.85V630q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63Q780 617.25 780 630v97.69q0 29.92-21.19 51.12Q737.61 800 707.69 800H252.31Z'],
+    upload: ['M450 630V300.85l-91.54 91.53q-8.92 8.93-21.19 8.81-12.27-0.11-21.58-9.42-9.31-9.31-9.31-21.39 0-12.07 9.31-21.38l143.23-143.23q4.62-4.62 9.85-6.73 5.23-2.12 11.23-2.12t11.23 2.12q5.23 2.11 9.85 6.73l143.84 143.85q8.93 8.92 8.81 21.19-0.11 12.27-9.42 21.58-9.31 9.31-21.39 9.31-12.07 0-21.38-9.31L510 300.85V630q0 12.75-8.63 21.37-8.63 8.63-21.38 8.63-12.76 0-21.37-8.63Q450 642.75 450 630ZM252.31 800q-29.92 0-51.12-21.19Q180 757.61 180 727.69V630q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63Q240 617.25 240 630v97.69q0 5.39 3.46 8.85t8.85 3.46h455.38q5.39 0 8.85-3.46t3.46-8.85V630q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63Q780 617.25 780 630v97.69q0 29.92-21.19 51.12Q737.61 800 707.69 800H252.31Z'],
+  };
 
-  function makePlusSvg(size = 14) {
+  function makeLumiUiSvg(kind, size = 20, extraAttrs = {}) {
+    const paths = LUMI_UI_ICON_PATHS[kind] || LUMI_UI_ICON_PATHS.add;
     return svg(
       'svg',
       {
-        viewBox: '0 0 24 24',
+        viewBox: '0 0 960 960',
         width: String(size),
         height: String(size),
-        fill: 'none',
-        stroke: 'currentColor',
-        'stroke-width': '2',
-        'stroke-linecap': 'round',
-        'stroke-linejoin': 'round',
-      },
-      [svg('line', { x1: '12', y1: '5', x2: '12', y2: '19' }), svg('line', { x1: '5', y1: '12', x2: '19', y2: '12' })]
-    );
-  }
-
-  function makeDotsSvg() {
-    return svg(
-      'svg',
-      {
-        viewBox: '0 0 24 24',
-        width: '14',
-        height: '14',
         fill: 'currentColor',
+        'aria-hidden': 'true',
+        ...extraAttrs,
       },
-      [
-        svg('circle', { cx: '12', cy: '5', r: '1.7' }),
-        svg('circle', { cx: '12', cy: '12', r: '1.7' }),
-        svg('circle', { cx: '12', cy: '19', r: '1.7' }),
-      ]
+      paths.map((d) => svg('path', { d }))
     );
   }
 
-  function makeCloseSvg() {
-    return svg(
-      'svg',
-      {
-        viewBox: '0 0 24 24',
-        width: '12',
-        height: '12',
-        fill: 'none',
-        stroke: 'currentColor',
-        'stroke-width': '2',
-        'stroke-linecap': 'round',
-        'stroke-linejoin': 'round',
-      },
-      [svg('line', { x1: '18', y1: '6', x2: '6', y2: '18' }), svg('line', { x1: '6', y1: '6', x2: '18', y2: '18' })]
-    );
+  function makeChevronSvg() {
+    return makeLumiUiSvg('chevron_down', 16, { class: 'gxu-proj-chevron' });
+  }
+
+  function makePlusSvg(size = 20) {
+    return makeLumiUiSvg('add', size);
+  }
+
+  function makeDotsSvg(size = 18) {
+    return makeLumiUiSvg('more_horiz', size);
+  }
+
+  function makeCloseSvg(size = 15) {
+    return makeLumiUiSvg('close', size);
   }
 
   function findNativeConversationLink(convId) {
@@ -4922,23 +4965,29 @@
     closeProjectPopups();
     clearChildren(projectModalBackdropEl);
 
-    let selectedColor = project?.color || PROJECT_COLORS[ensureProjectStateLoaded().projects.length % PROJECT_COLORS.length];
+    const selectedColor = project?.color || PROJECT_COLORS[ensureProjectStateLoaded().projects.length % PROJECT_COLORS.length];
     let selectedIcon = resolveProjectIconKey(project?.icon, project?.iconId);
     const titleText = mode === 'rename' ? uiText('Edit project', '编辑项目') : uiText('New project', '新建项目');
 
     const input = h('input', {
       type: 'text',
       className: 'gxu-modal-input',
-      placeholder: uiText('Project name (e.g. Conduit, VPS, Research)', '项目名称（例如：资料整理）'),
+      placeholder: uiText('Project name (e.g. Android, VPS, Serverless)', '项目名称（例如：Android、VPS）'),
       maxlength: '60',
     });
     input.value = project?.name || '';
 
+    const initialDef = PROJECT_ICON_MAP.get(selectedIcon) || PROJECT_ICONS[0];
+    const iconCaptionEl = h('div', {
+      className: 'gxu-modal-icon-caption',
+      textContent: uiText(`Icon · ${initialDef.label}`, `图标 · ${initialDef.label}`),
+    });
+
     const iconSwatches = [];
     const renderIconSwatches = () => {
+      const def = PROJECT_ICON_MAP.get(selectedIcon) || PROJECT_ICONS[0];
+      iconCaptionEl.textContent = uiText(`Icon · ${def.label}`, `图标 · ${def.label}`);
       for (const entry of iconSwatches) {
-        clearChildren(entry.btn);
-        entry.btn.appendChild(makeProjectIconSvg(entry.key, selectedColor, 17));
         entry.btn.setAttribute('data-selected', entry.key === selectedIcon ? 'true' : 'false');
       }
     };
@@ -4951,30 +5000,13 @@
         'data-selected': ic.key === selectedIcon ? 'true' : 'false',
         title: ic.label,
         'aria-label': ic.label,
-      }, [makeProjectIconSvg(ic.key, selectedColor, 17)]);
+      }, [makeProjectIconSvg(ic.key, 'currentColor', 20)]);
       btn.addEventListener('click', () => {
         selectedIcon = ic.key;
         renderIconSwatches();
       });
       iconSwatches.push({ key: ic.key, btn });
     }
-
-    const swatches = PROJECT_COLORS.map((c) => {
-      const btn = h('button', {
-        type: 'button',
-        className: 'gxu-color-swatch',
-        'data-color': c,
-        'data-selected': c === selectedColor ? 'true' : 'false',
-        'aria-label': uiText(`Color ${c}`, `颜色 ${c}`),
-        style: `background:${c}`,
-      });
-      btn.addEventListener('click', () => {
-        selectedColor = c;
-        swatches.forEach((s) => s.setAttribute('data-selected', s === btn ? 'true' : 'false'));
-        renderIconSwatches();
-      });
-      return btn;
-    });
 
     const closeModal = () => {
       projectModalBackdropEl.setAttribute('data-open', 'false');
@@ -5021,7 +5053,7 @@
     const card = h('div', { className: 'gxu-modal-card', role: 'dialog', 'aria-modal': 'true' }, [
       h('div', { className: 'gxu-modal-title', textContent: titleText }),
       input,
-      h('div', { className: 'gxu-modal-colors' }, swatches),
+      iconCaptionEl,
       h('div', { className: 'gxu-modal-icons' }, iconSwatches.map((x) => x.btn)),
       h('div', { className: 'gxu-modal-actions' }, [cancelBtn, saveBtn]),
     ]);
@@ -5056,7 +5088,7 @@
 
     if (!submenu) {
       projectPickerEl.appendChild(
-        h('div', { className: 'gxu-fm-head', textContent: uiText(`Move "${convInfo.title}"`, `移动「${convInfo.title}」`) })
+        h('div', { className: 'gxu-fm-head', textContent: uiText('Add to project', '添加到项目') })
       );
     }
 
@@ -5067,11 +5099,19 @@
     } else {
       for (const proj of state.projects) {
         const isMember = currentProj?.id === proj.id;
-        const itemBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
-          makeProjectIconSvg(proj.icon, proj.color, 18),
-          h('span', { className: 'gxu-fm-label', textContent: proj.name }),
-          isMember ? h('span', { className: 'gxu-fm-check', textContent: '✓' }) : null,
-        ]);
+        const itemBtn = h(
+          'button',
+          {
+            type: 'button',
+            className: 'gxu-fm-item',
+            'data-selected': isMember ? 'true' : 'false',
+          },
+          [
+            makeProjectIconSvg(proj.icon, 'currentColor', 20),
+            h('span', { className: 'gxu-fm-label', textContent: proj.name }),
+            isMember ? h('span', { className: 'gxu-fm-check' }, [makeLumiUiSvg('check', 18)]) : null,
+          ]
+        );
         itemBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           if (isMember) {
@@ -5087,8 +5127,8 @@
 
     if (currentProj) {
       projectPickerEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
-      const removeBtn = h('button', { type: 'button', className: 'gxu-fm-item', 'data-danger': 'true' }, [
-        makeCloseSvg(),
+      const removeBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+        makeLumiUiSvg('undo', 20),
         h('span', { className: 'gxu-fm-label', textContent: uiText(`Remove from ${currentProj.name}`, `从「${currentProj.name}」移除`) }),
       ]);
       removeBtn.addEventListener('click', (e) => {
@@ -5101,8 +5141,8 @@
 
     projectPickerEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
     const newBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
-      makePlusSvg(14),
-      h('span', { className: 'gxu-fm-label', textContent: uiText('New project & add…', '新建项目并添加…') }),
+      makePlusSvg(20),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('New project & move here', '新建项目并移入') }),
     ]);
     newBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -5123,7 +5163,7 @@
     clearChildren(projectActionsMenuEl);
 
     const newChatMenuBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
-      makeNewChatSvg(15),
+      makeNewChatSvg(20),
       h('span', { className: 'gxu-fm-label', textContent: uiText('New chat in project', '在此项目中新建对话') }),
     ]);
     newChatMenuBtn.addEventListener('click', () => {
@@ -5131,13 +5171,12 @@
       startNewChatInProject(proj.id);
     });
     projectActionsMenuEl.appendChild(newChatMenuBtn);
-    projectActionsMenuEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
 
     const currentConv = getCurrentConversationInfo();
     if (currentConv) {
       const alreadyIn = proj.items.some((it) => it.convId === currentConv.convId);
       const addCurBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
-        makePlusSvg(14),
+        alreadyIn ? makeLumiUiSvg('undo', 20) : makePlusSvg(20),
         h('span', {
           className: 'gxu-fm-label',
           textContent: alreadyIn ? uiText('Remove current chat', '移除当前对话') : uiText('Add current chat', '添加当前对话'),
@@ -5149,19 +5188,22 @@
         closeProjectPopups();
       });
       projectActionsMenuEl.appendChild(addCurBtn);
-      projectActionsMenuEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
     }
 
     const renameBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
-      h('span', { className: 'gxu-fm-label', textContent: uiText('Edit name, icon & color', '编辑名称、图标和颜色') }),
+      makeLumiUiSvg('edit', 20),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('Rename & change icon', '重命名与更换图标') }),
     ]);
     renameBtn.addEventListener('click', () => {
       openProjectModal({ mode: 'rename', project: proj });
     });
     projectActionsMenuEl.appendChild(renameBtn);
 
+    projectActionsMenuEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
+
     const deleteBtn = h('button', { type: 'button', className: 'gxu-fm-item', 'data-danger': 'true' }, [
-      h('span', { className: 'gxu-fm-label', textContent: uiText('Delete project', '删除项目') }),
+      makeLumiUiSvg('delete', 20),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('Delete', '删除') }),
     ]);
     deleteBtn.addEventListener('click', () => {
       deleteProject(proj.id);
@@ -5268,8 +5310,9 @@
 
     const replaceOn = isReplaceNotebooksEnabled();
     const replaceBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      makeLumiUiSvg('sidebar', 20),
       h('span', { className: 'gxu-fm-label', textContent: uiText('Replace Notebooks', '替换笔记本') }),
-      replaceOn ? h('span', { className: 'gxu-fm-check', textContent: '✓' }) : null,
+      replaceOn ? h('span', { className: 'gxu-fm-check' }, [makeLumiUiSvg('check', 18)]) : null,
     ]);
     replaceBtn.addEventListener('click', () => {
       setReplaceNotebooksEnabled(!replaceOn);
@@ -5278,6 +5321,7 @@
 
     const webdavCfg = loadWebDavConfig();
     const webdavBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      makeProjectIconSvg('cloud', 'currentColor', 20),
       h('span', { className: 'gxu-fm-label', textContent: uiText('WebDAV Sync…', 'WebDAV 同步…') }),
     ]);
     webdavBtn.addEventListener('click', () => {
@@ -5288,6 +5332,7 @@
     projectActionsMenuEl.appendChild(webdavBtn);
     if (webdavCfg.enabled && webdavCfg.url) {
       const syncNowBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+        makeProjectIconSvg('cloud_sync', 'currentColor', 20),
         h('span', { className: 'gxu-fm-label', textContent: uiText('Sync WebDAV now', '立即同步 WebDAV') }),
       ]);
       syncNowBtn.addEventListener('click', () => {
@@ -5299,6 +5344,7 @@
     projectActionsMenuEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
 
     const exportBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      makeLumiUiSvg('download', 20),
       h('span', { className: 'gxu-fm-label', textContent: uiText('Export projects (JSON)', '导出项目（JSON）') }),
     ]);
     exportBtn.addEventListener('click', () => {
@@ -5307,6 +5353,7 @@
     });
 
     const importBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      makeLumiUiSvg('upload', 20),
       h('span', { className: 'gxu-fm-label', textContent: uiText('Import projects (JSON)', '导入项目（JSON）') }),
     ]);
     importBtn.addEventListener('click', () => {
@@ -5341,24 +5388,6 @@
       renderProjectsSection(true);
     });
 
-    const folderPlusIcon = svg(
-      'svg',
-      {
-        viewBox: '0 0 24 24',
-        width: '14',
-        height: '14',
-        fill: 'none',
-        stroke: 'currentColor',
-        'stroke-width': '1.9',
-        'stroke-linecap': 'round',
-        'stroke-linejoin': 'round',
-      },
-      [
-        svg('path', { d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' }),
-        svg('line', { x1: '12', y1: '11', x2: '12', y2: '15' }),
-        svg('line', { x1: '10', y1: '13', x2: '14', y2: '13' }),
-      ]
-    );
     projectsAddCurrentBtn = h(
       'button',
       {
@@ -5368,7 +5397,7 @@
         title: uiText('Add current conversation to a Project', '将当前对话添加到项目'),
         'data-hidden': 'true',
       },
-      [folderPlusIcon]
+      [makeProjectIconSvg('folder', 'currentColor', 18)]
     );
     projectsAddCurrentBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -5378,30 +5407,15 @@
       }
     });
 
-    const newProjHeaderBtn = h(
-      'button',
-      {
-        type: 'button',
-        className: 'gxu-proj-icon-btn',
-        id: 'gxu-proj-new-btn',
-        title: uiText('New project', '新建项目'),
-      },
-      [makePlusSvg(14)]
-    );
-    newProjHeaderBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      openProjectModal({ mode: 'create' });
-    });
-
     const menuHeaderBtn = h(
       'button',
       {
         type: 'button',
         className: 'gxu-proj-icon-btn',
         id: 'gxu-proj-backup-btn',
-        title: uiText('Export / Import projects', '导出或导入项目'),
+        title: uiText('Projects & WebDAV sync', '项目与 WebDAV 同步'),
       },
-      [makeDotsSvg()]
+      [makeDotsSvg(18)]
     );
     menuHeaderBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -5422,7 +5436,6 @@
           titleBtn,
           h('div', { className: 'gxu-proj-header-actions' }, [
             projectsAddCurrentBtn,
-            newProjHeaderBtn,
             menuHeaderBtn,
           ]),
         ]),
@@ -5609,16 +5622,23 @@
 
     clearChildren(projectsListEl);
 
+    // Native Gemini "+ New project" full-width pill row right below header (matches "+ New notebook" 1:1)
+    const newRow = h(
+      'button',
+      {
+        type: 'button',
+        className: 'gxu-proj-new-row',
+        id: state.projects.length === 0 ? 'gxu-proj-empty-new' : 'gxu-proj-new-row',
+      },
+      [makePlusSvg(20), h('span', { textContent: uiText('New project', '新建项目') })]
+    );
+    newRow.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openProjectModal({ mode: 'create' });
+    });
+    projectsListEl.appendChild(newRow);
+
     if (state.projects.length === 0) {
-      const newRow = h('button', { type: 'button', className: 'gxu-proj-new-row', id: 'gxu-proj-empty-new' }, [
-        makePlusSvg(15),
-        h('span', { textContent: uiText('New project', '新建项目') }),
-      ]);
-      newRow.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openProjectModal({ mode: 'create' });
-      });
-      projectsListEl.appendChild(newRow);
       return;
     }
 
@@ -5633,7 +5653,7 @@
           title: uiText(`New chat in ${proj.name}`, `在「${proj.name}」中新建对话`),
           'aria-label': uiText(`New chat in ${proj.name}`, `在「${proj.name}」中新建对话`),
         },
-        [makeNewChatSvg(14)]
+        [makeNewChatSvg(16)]
       );
       newChatBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -5647,7 +5667,7 @@
           className: 'gxu-proj-icon-btn gxu-proj-more',
           title: uiText(`Options for ${proj.name}`, `「${proj.name}」的选项`),
         },
-        [makeDotsSvg()]
+        [makeDotsSvg(16)]
       );
       moreBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -5657,10 +5677,13 @@
       const rowActions = h('div', { className: 'gxu-proj-row-actions' }, [newChatBtn, moreBtn]);
 
       const isActiveProj = Boolean(activeProj && activeProj.id === proj.id);
+      const countText = proj.items.length > 0 ? `·  ${proj.items.length}` : '';
       const rowMain = h('div', { className: 'gxu-proj-row-main' }, [
-        h('span', { className: 'gxu-proj-folder-icon' }, [makeProjectIconSvg(proj.icon, proj.color, 16)]),
-        h('span', { className: 'gxu-proj-name', textContent: proj.name, title: proj.name }),
-        h('span', { className: 'gxu-proj-count', textContent: String(proj.items.length) }),
+        h('span', { className: 'gxu-proj-folder-icon' }, [makeProjectIconSvg(proj.icon, 'currentColor', 20)]),
+        h('span', { className: 'gxu-proj-title-group' }, [
+          h('span', { className: 'gxu-proj-name', textContent: proj.name, title: proj.name }),
+          countText ? h('span', { className: 'gxu-proj-count', textContent: countText }) : null,
+        ]),
       ]);
 
       const row = h(
@@ -5821,42 +5844,14 @@
   }
 
   function syncNativeConversationDots() {
-    const state = ensureProjectStateLoaded();
-    const convToProj = new Map();
-    for (const p of state.projects) {
-      for (const it of p.items) {
-        convToProj.set(it.convId, p);
-      }
-    }
-    const links = Array.from(
-      document.querySelectorAll?.(
-        'aside[data-test-id="side-nav"] a[href*="/app/"], sidenav-island-host a[href*="/app/"], bard-sidenav a[href*="/app/"], side-navigation-v2 a[href*="/app/"], conversations-list a[href*="/app/"]'
-      ) || []
-    ).filter((a) => !projectsSectionEl?.contains?.(a));
-
-    // CSS pseudo-element indicator; leave React-owned children untouched.
-    for (const a of links) {
-      const convId = normalizeConversationId(a.getAttribute?.('href') || '');
-      const proj = convId ? convToProj.get(convId) : null;
-      if (!proj) {
-        if (a.hasAttribute?.('data-gxu-proj-dot')) {
-          a.removeAttribute('data-gxu-proj-dot');
-          a.removeAttribute('data-gxu-dot-host');
-          a.style?.removeProperty?.('--gxu-proj-color');
-        }
-        continue;
-      }
-      try {
-        if (typeof getComputedStyle === 'function' && getComputedStyle(a).position === 'static') {
-          setAttrIfChanged(a, 'data-gxu-dot-host', 'true');
-        }
-      } catch {
-        setAttrIfChanged(a, 'data-gxu-dot-host', 'true');
-      }
-      setAttrIfChanged(a, 'data-gxu-proj-dot', 'true');
-      if (a.style?.getPropertyValue?.('--gxu-proj-color') !== proj.color) {
-        a.style?.setProperty?.('--gxu-proj-color', proj.color);
-      }
+    // Keep Gemini Web's "All" conversation rows 100% pure native (no colored bars or injected dots).
+    const decorated = Array.from(
+      document.querySelectorAll?.('[data-gxu-proj-dot], [data-gxu-dot-host]') || []
+    );
+    for (const el of decorated) {
+      el.removeAttribute?.('data-gxu-proj-dot');
+      el.removeAttribute?.('data-gxu-dot-host');
+      el.style?.removeProperty?.('--gxu-proj-color');
     }
   }
 
@@ -5897,74 +5892,32 @@
     return Boolean(lastSidebarMenuConv && Date.now() - lastSidebarMenuConv.at < 4000);
   }
 
-  function cloneMenuItemWithLabel(container, id, labelText, iconName) {
-    const existingItems = Array.from(container.children || []);
-    const templateItem =
-      existingItems.find((el) => /pin|rename|download|export/i.test((el.textContent || '').trim())) ||
-      existingItems[0];
-
-    if (templateItem && typeof templateItem.cloneNode === 'function') {
-      const itemBtn = templateItem.cloneNode(true);
-      itemBtn.id = id;
-      itemBtn.removeAttribute?.('data-test-id');
-      itemBtn.removeAttribute?.('jslog');
-      itemBtn.removeAttribute?.('aria-describedby');
-      itemBtn.removeAttribute?.('aria-labelledby');
-      itemBtn.setAttribute('aria-label', labelText);
-
-      const iconEl = itemBtn.querySelector?.('mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded');
-      if (iconEl) {
-        const hasFonticon = Boolean(iconEl.hasAttribute?.('fonticon'));
-        const hasMatName = Boolean(iconEl.hasAttribute?.('data-mat-icon-name'));
-        if (hasFonticon) iconEl.setAttribute('fonticon', iconName);
-        if (hasMatName) iconEl.setAttribute('data-mat-icon-name', iconName);
-        const hasSvg = Boolean(iconEl.querySelector?.('svg'));
-        if (hasSvg) {
-          clearChildren(iconEl);
-          iconEl.appendChild(makeFolderSvg('currentColor'));
-        } else {
-          iconEl.textContent = hasFonticon ? '' : iconName;
-        }
-      }
-
-      const labelEl = itemBtn.querySelector?.('.mat-mdc-menu-item-text, .mdc-list-item__primary-text');
-      if (labelEl) {
-        labelEl.textContent = labelText;
-      } else {
-        const walker = typeof document.createTreeWalker === 'function' ? document.createTreeWalker(itemBtn, 4) : null;
-        const textNodes = [];
-        while (walker?.nextNode?.()) {
-          const n = walker.currentNode;
-          if (n.parentElement?.closest?.('mat-icon')) continue;
-          const t = (n.textContent || '').trim();
-          if (t) textNodes.push({ node: n, text: t, hidden: Boolean(n.parentElement?.closest?.('[aria-hidden="true"]')) });
-        }
-        const iconLigatureNode = textNodes.find((x) => x.hidden || /^[a-z][a-z0-9_]*$/.test(x.text));
-        if (iconLigatureNode) {
-          iconLigatureNode.node.textContent = iconName;
-        }
-        const labelNode =
-          textNodes.find((x) => !x.hidden && !/^[a-z][a-z0-9_]*$/.test(x.text)) ||
-          textNodes[textNodes.length - 1];
-        if (labelNode) {
-          labelNode.node.textContent = labelText;
-        } else {
-          itemBtn.textContent = labelText;
-        }
-      }
-      return itemBtn;
+  function buildNativeProjectMenuRow(id, labelText, iconSvgEl, { withSubmenuArrow = false } = {}) {
+    const children = [
+      iconSvgEl,
+      h('span', { className: 'gxu-native-menu-label', textContent: labelText }),
+    ];
+    if (withSubmenuArrow) {
+      children.push(
+        h('span', { className: 'gxu-submenu-arrow', 'aria-hidden': 'true' }, [
+          makeLumiUiSvg('chevron_right', 16),
+        ])
+      );
     }
-
-    return h(
-      'button',
+    const btn = h(
+      'div',
       {
-        type: 'button',
-        role: 'menuitem',
-        className: 'mat-mdc-menu-item mat-focus-indicator gxu-menu-export-item--fallback',
         id,
+        role: 'menuitem',
+        tabindex: '0',
+        'aria-label': labelText,
       },
-      [makeFolderSvg('currentColor'), h('span', { className: 'mat-mdc-menu-item-text', textContent: labelText })]
+      children
     );
+    if (withSubmenuArrow) {
+      btn.setAttribute('aria-haspopup', 'menu');
+    }
+    return btn;
   }
 
   function syncMenuProjectItem() {
@@ -5987,27 +5940,13 @@
       if (!convInfo) continue;
 
       const currentProj = findProjectByConversation(convInfo.convId);
-      const label = currentProj ? uiText(`Project: ${currentProj.name}`, `项目：${currentProj.name}`) : uiText('Move to Project', '移至项目');
-      const itemBtn = cloneMenuItemWithLabel(container, 'gxu-menu-project-item', label, 'folder');
-      itemBtn.setAttribute?.('aria-haspopup', 'menu');
-
-      const arrow = h('span', { className: 'gxu-submenu-arrow', 'aria-hidden': 'true' }, [
-        svg(
-          'svg',
-          {
-            viewBox: '0 0 24 24',
-            width: '14',
-            height: '14',
-            fill: 'none',
-            stroke: 'currentColor',
-            'stroke-width': '2',
-            'stroke-linecap': 'round',
-            'stroke-linejoin': 'round',
-          },
-          [svg('polyline', { points: '9 6 15 12 9 18' })]
-        ),
-      ]);
-      itemBtn.appendChild(arrow);
+      const label = uiText('Add to project', '添加到项目');
+      const itemBtn = buildNativeProjectMenuRow(
+        'gxu-menu-project-item',
+        label,
+        makeProjectIconSvg('folder', 'currentColor', 20),
+        { withSubmenuArrow: true }
+      );
 
       const openSubmenu = () => {
         const itemRect = itemBtn.getBoundingClientRect?.();
@@ -6043,6 +5982,28 @@
       } else {
         container.appendChild(itemBtn);
       }
+
+      if (currentProj) {
+        const removeLabel = uiText(`Remove from ${currentProj.name}`, `从「${currentProj.name}」移除`);
+        const removeItem = buildNativeProjectMenuRow(
+          'gxu-menu-project-remove',
+          removeLabel,
+          makeLumiUiSvg('undo', 20)
+        );
+        removeItem.addEventListener('mouseenter', () => scheduleProjectSubmenuClose(80));
+        removeItem.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          removeConversationFromProjects(convInfo.convId);
+          closeProjectPopups();
+          closeActiveMenuOverlay();
+        });
+        if (deleteItem) {
+          container.insertBefore(removeItem, deleteItem);
+        } else {
+          container.appendChild(removeItem);
+        }
+      }
     }
   }
 
@@ -6073,6 +6034,7 @@
       node === projectModalBackdropEl ||
       node.id === 'gxu-menu-export-md' ||
       node.id === 'gxu-menu-project-item' ||
+      node.id === 'gxu-menu-project-remove' ||
       node.id === STYLE_ID ||
       node.classList?.contains?.('gxu-conv-project-dot')
     ) {
