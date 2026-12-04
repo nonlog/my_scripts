@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.0.0
+// @version      2.0.1
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -4283,14 +4283,28 @@
     };
   }
 
+  function projectTombstoneNameKey(name) {
+    return `name:${String(name || '').trim().toLowerCase()}`;
+  }
+
   function createEmptyProjectState() {
-    return { version: 1, sectionCollapsed: false, projects: [] };
+    return { version: 1, sectionCollapsed: false, updatedAt: 0, deletedProjects: {}, projects: [] };
   }
 
   function sanitizeProjectState(raw) {
     const base = createEmptyProjectState();
     if (!raw || typeof raw !== 'object') return base;
     base.sectionCollapsed = Boolean(raw.sectionCollapsed);
+    base.updatedAt = Number.isFinite(Number(raw.updatedAt)) && Number(raw.updatedAt) > 0 ? Number(raw.updatedAt) : 0;
+    if (raw.deletedProjects && typeof raw.deletedProjects === 'object' && !Array.isArray(raw.deletedProjects)) {
+      for (const [k, v] of Object.entries(raw.deletedProjects)) {
+        const key = String(k || '').trim();
+        const ts = Number(v);
+        if (key && Number.isFinite(ts) && ts > 0) {
+          base.deletedProjects[key] = ts;
+        }
+      }
+    }
     if (!Array.isArray(raw.projects)) return base;
 
     const seenProjIds = new Set();
@@ -4327,10 +4341,61 @@
         icon,
         iconId: Number.isFinite(Number(p.iconId)) ? Number(p.iconId) : getAndroidIconIdForKey(icon),
         collapsed: Boolean(p.collapsed),
+        updatedAt: Number.isFinite(Number(p.updatedAt)) && Number(p.updatedAt) > 0 ? Number(p.updatedAt) : 0,
         items,
       });
     }
     return base;
+  }
+
+  function mergeProjectStates(localState, remoteState) {
+    const local = sanitizeProjectState(localState);
+    if (!remoteState) return local;
+    const remote = sanitizeProjectState(remoteState);
+
+    const mergedDeleted = { ...local.deletedProjects };
+    for (const [k, ts] of Object.entries(remote.deletedProjects || {})) {
+      if (k && Number.isFinite(ts) && ts > 0) {
+        mergedDeleted[k] = Math.max(mergedDeleted[k] || 0, ts);
+      }
+    }
+
+    const isDeleted = (p) => {
+      const delAt = Math.max(mergedDeleted[p.id] || 0, mergedDeleted[projectTombstoneNameKey(p.name)] || 0);
+      return delAt > 0 && delAt >= (Number(p.updatedAt) || 0);
+    };
+
+    const mergedProjects = local.projects.filter((p) => !isDeleted(p));
+    for (const inc of remote.projects) {
+      if (isDeleted(inc)) continue;
+      const existing = mergedProjects.find(
+        (p) => p.id === inc.id || p.name.toLowerCase() === inc.name.toLowerCase()
+      );
+      if (existing) {
+        for (const it of inc.items) {
+          if (!existing.items.some((x) => x.convId === it.convId)) {
+            existing.items.push(it);
+          }
+        }
+        if ((inc.updatedAt || 0) > (existing.updatedAt || 0)) {
+          existing.name = inc.name;
+          existing.color = inc.color;
+          existing.icon = inc.icon || existing.icon;
+          existing.iconId = inc.iconId || existing.iconId;
+          existing.updatedAt = inc.updatedAt;
+        }
+      } else {
+        mergedProjects.push(inc);
+      }
+    }
+
+    return {
+      version: 1,
+      sectionCollapsed: local.sectionCollapsed,
+      updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0),
+      deletedProjects: mergedDeleted,
+      projects: mergedProjects,
+    };
   }
 
   function loadProjectState(accountIndex = getAccountIndex()) {
@@ -4463,24 +4528,10 @@
       }
 
       const local = ensureProjectStateLoaded();
-      if (remoteState && remoteState.projects.length > 0) {
-        const byName = new Map(local.projects.map((p) => [p.name.toLowerCase(), p]));
-        for (const p of remoteState.projects) {
-          const existing = byName.get(p.name.toLowerCase());
-          if (existing) {
-            for (const it of p.items) {
-              if (!existing.items.some((x) => x.convId === it.convId)) {
-                existing.items.push(it);
-              }
-            }
-          } else {
-            local.projects.push(p);
-            byName.set(p.name.toLowerCase(), p);
-          }
-        }
-      }
+      const merged = remoteState ? mergeProjectStates(local, remoteState) : local;
+      projectState = merged;
 
-      const payload = JSON.stringify(local, null, 2);
+      const payload = JSON.stringify(merged, null, 2);
       const putRes = await webdavRequest('PUT', targetUrl, { ...headers, 'Content-Type': 'application/json; charset=utf-8' }, payload);
       if (putRes.status < 200 || putRes.status >= 300) {
         return { ok: false, message: uiText(`PUT failed (HTTP ${putRes.status})`, `写入失败（HTTP ${putRes.status}）`) };
@@ -4491,7 +4542,7 @@
       saveWebDavConfig(cfg);
       renderProjectsSection(true);
       syncNativeConversationDots(true);
-      return { ok: true, message: uiText(`Synced ${local.projects.length} projects`, `已同步 ${local.projects.length} 个项目`) };
+      return { ok: true, message: uiText(`Synced ${merged.projects.length} projects`, `已同步 ${merged.projects.length} 个项目`) };
     } catch (err) {
       return { ok: false, message: err?.message || uiText('WebDAV sync failed', 'WebDAV 同步失败') };
     } finally {
@@ -4515,22 +4566,29 @@
   function createProject(name, color = PROJECT_COLORS[0], icon = 'folder') {
     const clean = String(name || '').trim().slice(0, 60);
     if (!clean) return null;
+    const now = Date.now();
     const state = ensureProjectStateLoaded();
     const chosenColor = PROJECT_COLORS.includes(color)
       ? color
       : PROJECT_COLORS[state.projects.length % PROJECT_COLORS.length];
     const chosenIcon = resolveProjectIconKey(icon);
     const proj = {
-      id: `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `proj_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       name: clean,
       color: chosenColor,
       icon: chosenIcon,
       iconId: getAndroidIconIdForKey(chosenIcon),
       collapsed: false,
+      updatedAt: now,
       items: [],
     };
     state.projects.push(proj);
     state.sectionCollapsed = false;
+    state.updatedAt = now;
+    if (state.deletedProjects) {
+      delete state.deletedProjects[proj.id];
+      delete state.deletedProjects[projectTombstoneNameKey(clean)];
+    }
     saveProjectState();
     renderProjectsSection(true);
     syncNativeConversationDots(true);
@@ -4541,6 +4599,7 @@
     const state = ensureProjectStateLoaded();
     const proj = state.projects.find((p) => p.id === projectId);
     if (!proj) return false;
+    const now = Date.now();
     if (typeof name === 'string' && name.trim()) {
       proj.name = name.trim().slice(0, 60);
     }
@@ -4550,6 +4609,12 @@
     if (icon) {
       proj.icon = resolveProjectIconKey(icon);
       proj.iconId = getAndroidIconIdForKey(proj.icon);
+    }
+    proj.updatedAt = now;
+    state.updatedAt = now;
+    if (state.deletedProjects) {
+      delete state.deletedProjects[proj.id];
+      delete state.deletedProjects[projectTombstoneNameKey(proj.name)];
     }
     saveProjectState();
     renderProjectsSection(true);
@@ -4561,7 +4626,17 @@
     const state = ensureProjectStateLoaded();
     const idx = state.projects.findIndex((p) => p.id === projectId);
     if (idx < 0) return false;
-    state.projects.splice(idx, 1);
+    const [removed] = state.projects.splice(idx, 1);
+    const now = Date.now();
+    state.updatedAt = now;
+    if (!state.deletedProjects || typeof state.deletedProjects !== 'object') {
+      state.deletedProjects = {};
+    }
+    if (removed) {
+      state.deletedProjects[removed.id] = Math.max(state.deletedProjects[removed.id] || 0, now);
+      const nameKey = projectTombstoneNameKey(removed.name);
+      state.deletedProjects[nameKey] = Math.max(state.deletedProjects[nameKey] || 0, now);
+    }
     saveProjectState();
     renderProjectsSection(true);
     syncNativeConversationDots(true);
@@ -6335,6 +6410,7 @@
       exportProjectsJson,
       importProjectsJson,
       loadProjectState,
+      mergeProjectStates,
       PROJECT_ICONS,
       resolveProjectIconKey,
     });

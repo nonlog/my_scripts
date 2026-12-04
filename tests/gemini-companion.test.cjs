@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.0.0 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.0.1 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.0\.0/);
-  assert.match(metaSource, /@version\s+2\.0\.0/);
+  assert.match(scriptSource, /@version\s+2\.0\.1/);
+  assert.match(metaSource, /@version\s+2\.0\.1/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -1674,4 +1674,26 @@ test('v1.9.0 ships 63 deduplicated Google Lumi vector icons covering Android, Wi
   assert.equal(env.hookApi.resolveProjectIconKey('cloudflare'), 'serverless');
   assert.equal(env.hookApi.resolveProjectIconKey('vercel'), 'deploy');
   assert.equal(env.hookApi.resolveProjectIconKey('newapi'), 'gateway');
+});
+
+test('v2.0.1 deleteProject records tombstones so WebDAV merge never resurrects deleted projects', () => {
+  const env = createMiniDOM();
+  const oldProj = env.hookApi.createProject('Windows 端通用管理', '#4c8df6', 'windows');
+  const keepProj = env.hookApi.createProject('Windows', '#4c8df6', 'windows');
+  const staleSnapshot = JSON.parse(JSON.stringify(env.hookApi.loadProjectState()));
+
+  assert.equal(env.hookApi.deleteProject(oldProj.id), true);
+  const afterDelete = env.hookApi.loadProjectState();
+  assert.deepEqual(Array.from(afterDelete.projects, (p) => p.name), ['Windows']);
+  assert.ok(afterDelete.deletedProjects[oldProj.id] > 0);
+  assert.ok(afterDelete.deletedProjects['name:windows 端通用管理'] > 0);
+
+  // Merging stale remote must NOT resurrect deleted project
+  const mergedLocal = env.hookApi.mergeProjectStates(afterDelete, staleSnapshot);
+  assert.deepEqual(Array.from(mergedLocal.projects, (p) => p.name), ['Windows']);
+
+  // Merging tombstoned remote into a stale client must purge old project
+  const mergedStale = env.hookApi.mergeProjectStates(staleSnapshot, mergedLocal);
+  assert.deepEqual(Array.from(mergedStale.projects, (p) => p.name), ['Windows']);
+  assert.equal(mergedStale.projects[0].id, keepProj.id);
 });
