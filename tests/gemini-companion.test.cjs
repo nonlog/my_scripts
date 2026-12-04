@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v1.8.1 keeps Gemini Companion identity, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v1.9.0 keeps Gemini Companion identity, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+1\.8\.1/);
-  assert.match(metaSource, /@version\s+1\.8\.1/);
+  assert.match(scriptSource, /@version\s+1\.9\.0/);
+  assert.match(metaSource, /@version\s+1\.9\.0/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.match(scriptSource, /\.gxu-avatar-quota\s+\*\s*\{[\s\S]*?pointer-events:\s*none;/);
@@ -1656,4 +1656,20 @@ test('sidenav-island-host renders pure 960x960 SVG icons, toggles Replace Notebo
   const leftGap = badge._rect.left - env.profileBlock._rect.right;
   const rightGap = env.gearBtn._rect.left - badge._rect.right;
   assert.ok(Math.abs(leftGap - rightGap) <= 2, `centers horizontally: leftGap=${leftGap}, rightGap=${rightGap}`);
+});
+
+test('v1.9.0 ships 63 deduplicated Google Lumi vector icons covering Android, Windows, Terminal, VPS, Gateway, Proxy, Serverless, Deploy, and Memory', () => {
+  const env = createMiniDOM();
+  const icons = env.hookApi.PROJECT_ICONS;
+  assert.equal(icons.length, 63);
+  const keys = new Set(icons.map((i) => i.key));
+  const paths = new Set(icons.map((i) => JSON.stringify(i.paths)));
+  assert.equal(keys.size, 63, 'all 63 icon keys are unique');
+  assert.equal(paths.size, 63, 'all 63 SVG vector paths are distinct with zero duplicates');
+  for (const reqKey of ['android', 'windows', 'terminal', 'server', 'gateway', 'proxy', 'serverless', 'deploy', 'memory', 'brain', 'lan', 'vpn_key', 'extension']) {
+    assert.ok(keys.has(reqKey), `missing required workflow icon: ${reqKey}`);
+  }
+  assert.equal(env.hookApi.resolveProjectIconKey('cloudflare'), 'serverless');
+  assert.equal(env.hookApi.resolveProjectIconKey('vercel'), 'deploy');
+  assert.equal(env.hookApi.resolveProjectIconKey('newapi'), 'gateway');
 });
