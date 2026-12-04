@@ -490,13 +490,14 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v1.7.0 keeps Gemini Companion identity, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v1.8.0 keeps Gemini Companion identity, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+1\.7\.0/);
-  assert.match(metaSource, /@version\s+1\.7\.0/);
+  assert.match(scriptSource, /@version\s+1\.8\.0/);
+  assert.match(metaSource, /@version\s+1\.8\.0/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
+  assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.match(scriptSource, /\.gxu-avatar-quota\s+\*\s*\{[\s\S]*?pointer-events:\s*none;/);
   assert.match(scriptSource, /Usage limits/);
   assert.match(scriptSource, /5-hour limit/);
@@ -1539,4 +1540,110 @@ test('exports repeated ID-less messages from a complete non-virtualized DOM', as
   assert.ok(result);
   assert.deepEqual(exportedUserTexts(result.markdown), ['Turn 1', 'Turn 2', 'Turn 3', 'Turn 4', 'Turn 5', 'Turn 6', 'Repeated prompt', 'Repeated prompt']);
   assert.equal(scroller.scrollTop, 100);
+});
+
+test('sidenav-island-host renders pure 960x960 SVG icons, toggles Replace Notebooks cleanly, and never reparents on hover', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/app/d542274c7c5d40e8' });
+
+  // Build authentic <sidenav-island-host> hierarchy with wrapped Notebooks + All sections
+  const islandHost = env.document.createElement('sidenav-island-host');
+  islandHost._rect = { left: 0, top: 0, right: 280, bottom: 900, width: 280, height: 900 };
+  const islandRoot = env.document.createElement('div');
+  islandRoot.className = 'sidenav-island-root';
+  const multiCol = env.document.createElement('div');
+
+  const nbOuter = env.document.createElement('div');
+  nbOuter.className = 'xrvj5dj';
+  const nbInner = env.document.createElement('div');
+  nbInner.className = 'x7giv3';
+  const nbSec = env.document.createElement('section');
+  const nbHead = env.document.createElement('header');
+  nbHead.textContent = 'Notebooks';
+  nbSec.appendChild(nbHead);
+  nbInner.appendChild(nbSec);
+  nbOuter.appendChild(nbInner);
+
+  const allOuter = env.document.createElement('div');
+  allOuter.className = 'xrvj5dj';
+  const allInner = env.document.createElement('div');
+  allInner.className = 'x7giv3';
+  const allSec = env.document.createElement('section');
+  const allHead = env.document.createElement('header');
+  allHead.textContent = 'All';
+  const convLink = env.document.createElement('a');
+  convLink.setAttribute('data-test-id', 'conversation');
+  convLink.setAttribute('href', '/app/d542274c7c5d40e8');
+  convLink.textContent = 'Current Chat';
+  allSec.appendChild(allHead);
+  allSec.appendChild(convLink);
+  allInner.appendChild(allSec);
+  allOuter.appendChild(allInner);
+
+  multiCol.appendChild(nbOuter);
+  multiCol.appendChild(allOuter);
+  islandRoot.appendChild(multiCol);
+  islandHost.appendChild(islandRoot);
+  env.sidenav.replaceChildren(islandHost);
+
+  // Create projects using icons that previously leaked ligatures (desktop, server, sparkle, science)
+  const p1 = env.hookApi.createProject('Windows manage', '#8ab4f8', 'desktop');
+  const p2 = env.hookApi.createProject('VPS', '#81c995', 'server');
+  env.hookApi.createProject('Gemini & AI Agents', '#c58af9', 'sparkle');
+  env.hookApi.createProject('AI API & Studio', '#fdd663', 'science');
+  env.hookApi.assignConversationToProject(p1.id, { convId: 'd542274c7c5d40e8', title: 'Current Chat' });
+  env.hookApi.assignConversationToProject(p2.id, { convId: 'abc123456', title: 'VPS Setup' });
+
+  env.hookApi.mountProjectsSection();
+  const projSec = env.document.getElementById('gxu-projects-section');
+  assert.ok(projSec, 'mounts #gxu-projects-section inside sidenav-island-host');
+
+  // 1. Verify ALL folder icons are pure 960x960 SVGs with zero text ligature leakage
+  const folderIcons = projSec.querySelectorAll('.gxu-proj-folder-icon svg');
+  assert.equal(folderIcons.length, 4, 'renders 4 inline SVG project icons');
+  for (const svgEl of folderIcons) {
+    assert.equal(svgEl.getAttribute('viewBox'), '0 0 960 960');
+  }
+  assert.doesNotMatch(projSec.textContent, /DESKTOP_WINDOWS|AUTO_AWESOME|SCIENCE|DNS/);
+
+  // 2. Replace Notebooks = ON (default): Notebooks wrapper hidden, Projects first
+  assert.equal(env.hookApi.isReplaceNotebooksEnabled(), true);
+  assert.equal(nbSec.getAttribute('data-gxu-nb-hidden'), 'true');
+  assert.equal(nbOuter.getAttribute('data-gxu-nb-hidden'), 'true');
+  assert.deepEqual(multiCol.children, [projSec, nbOuter, allOuter]);
+
+  // 3. Uncheck Replace Notebooks -> OFF: Notebooks wrapper restored at top, Projects moves BETWEEN Notebooks and All!
+  env.hookApi.setReplaceNotebooksEnabled(false);
+  assert.equal(env.hookApi.isReplaceNotebooksEnabled(), false);
+  assert.equal(nbSec.getAttribute('data-gxu-nb-hidden'), null);
+  assert.equal(nbOuter.getAttribute('data-gxu-nb-hidden'), null);
+  assert.deepEqual(multiCol.children, [nbOuter, projSec, allOuter], 'orders Notebooks -> Projects -> All when Replace Notebooks is OFF');
+
+  // 4. Repeated syncs (e.g. on hover) must do ZERO insertBefore calls (no hover teardown / flicker!)
+  let insertBeforeCalls = 0;
+  const origInsertBefore = multiCol.insertBefore.bind(multiCol);
+  multiCol.insertBefore = (...args) => {
+    insertBeforeCalls += 1;
+    return origInsertBefore(...args);
+  };
+  env.hookApi.mountProjectsSection();
+  env.hookApi.mountProjectsSection();
+  assert.equal(insertBeforeCalls, 0, 'never calls insertBefore when Projects is already in place');
+
+  // 5. Re-enable Replace Notebooks -> ON: Notebooks hidden again, Projects back above nbOuter
+  env.hookApi.setReplaceNotebooksEnabled(true);
+  assert.equal(nbOuter.getAttribute('data-gxu-nb-hidden'), 'true');
+  assert.deepEqual(multiCol.children, [projSec, nbOuter, allOuter]);
+
+  // 6. Base-UI tooltip portal mutations are ignored by hasExternalMutation
+  const tooltipPortal = env.document.createElement('div');
+  tooltipPortal.setAttribute('data-base-ui-portal', '');
+  const tip = env.document.createElement('div');
+  tip.setAttribute('role', 'tooltip');
+  tooltipPortal.appendChild(tip);
+  env.document.body.appendChild(tooltipPortal);
+  assert.equal(
+    env.hookApi.hasExternalMutation([{ type: 'childList', target: env.document.body, addedNodes: [tooltipPortal], removedNodes: [] }]),
+    false,
+    'ignores Base-UI hover tooltip portal mutations'
+  );
 });
