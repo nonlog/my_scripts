@@ -481,12 +481,12 @@ function createMiniDOM({
   return { hookApi, document, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v1.5.0 uses Gemini Companion identity, icon, English UI labels, matches metadata, and avoids innerHTML', () => {
+test('v1.5.1 uses Gemini Companion identity, icon, English UI labels, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+1\.5\.0/);
-  assert.match(metaSource, /@version\s+1\.5\.0/);
+  assert.match(scriptSource, /@version\s+1\.5\.1/);
+  assert.match(metaSource, /@version\s+1\.5\.1/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /Gemini 用量限额|5 小时限额|周限额|后重置/, 'UI labels must be English');
   assert.match(scriptSource, /\.gxu-avatar-quota\s+\*\s*\{[\s\S]*?pointer-events:\s*none;/);

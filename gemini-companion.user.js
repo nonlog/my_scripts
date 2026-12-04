@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      1.5.0
+// @version      1.5.1
 // @description  Gemini Web companion: 5h/weekly usage quotas, sidebar Projects (with optional Replace Notebooks & WebDAV sync), Markdown export, Chat-only Auto High thinking level, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%234285F4'/%3E%3Cstop offset='50%25' stop-color='%239B72CB'/%3E%3Cstop offset='100%25' stop-color='%23D96570'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%23131314'/%3E%3Cpath d='M32 10C32 22.5 41.5 32 54 32C41.5 32 32 41.5 32 54C32 41.5 22.5 32 10 32C22.5 32 32 22.5 32 10Z' fill='url(%23g)'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -1225,21 +1225,26 @@
         background: var(--gxu-surface-hover);
       }
 
-      .gxu-proj-chat-link {
+      .gxu-proj-chat-link,
+      .gxu-proj-chat-link:visited,
+      .gxu-proj-chat-link:hover,
+      .gxu-proj-chat-link:active {
         flex: 1 1 auto;
         min-width: 0;
         display: flex;
         align-items: center;
-        gap: 7px;
+        gap: 6px;
         height: 100%;
-        text-decoration: none;
-        color: var(--gxu-text-primary);
-        font-size: 12.8px;
+        text-decoration: none !important;
+        color: var(--gxu-text-primary) !important;
+        font-size: 13px;
         font-weight: 400;
       }
 
-      .gxu-proj-chat-row[data-active="true"] .gxu-proj-chat-link {
+      .gxu-proj-chat-row[data-active="true"] .gxu-proj-chat-link,
+      .gxu-proj-chat-row[data-active="true"] .gxu-proj-chat-link:visited {
         font-weight: 500;
+        color: var(--gxu-text-primary) !important;
       }
 
       .gxu-proj-chat-dot {
@@ -4946,7 +4951,6 @@
               title: item.title,
             },
             [
-              h('span', { className: 'gxu-proj-chat-dot', style: `background:${proj.color}` }),
               h('span', { className: 'gxu-proj-chat-title', textContent: item.title }),
             ]
           );
