@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      1.5.2
+// @version      1.5.3
 // @description  Gemini Web companion: 5h/weekly usage quotas, sidebar Projects (with optional Replace Notebooks & WebDAV sync), Markdown export, Chat-only Auto High thinking level, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -71,6 +71,7 @@
   const STORAGE_KEYS = {
     sig: 'gxu_ut_query_sig_v1',
     mode: 'gxu_ut_display_mode_v1', // 'used' | 'remaining'
+    language: 'gxu_ut_language_v1', // 'auto' | 'zh' | 'en'
     autoHigh: 'gxu_ut_auto_high_thinking_v1', // '1' | '0'
     replaceNotebooks: 'gxu_ut_replace_notebooks_v1', // '1' | '0'
     webdav: 'gxu_ut_webdav_cfg_v1',
@@ -131,6 +132,21 @@
   // Trusted-Types-safe DOM helpers (no innerHTML anywhere)
   // ---------------------------------------------------------------------------
 
+  const localizedValues = new Map();
+  const localizedNodes = new WeakMap();
+
+  function rememberLocalizedValue(node, property, value) {
+    const pair = localizedValues.get(value);
+    if (!pair) return;
+    if (!localizedNodes.has(node)) localizedNodes.set(node, new Map());
+    localizedNodes.get(node).set(property, pair);
+  }
+
+  function setLocalizedTextValue(node, value) {
+    node.textContent = value;
+    rememberLocalizedValue(node, 'textContent', value);
+  }
+
   function h(tag, attrs = {}, children = []) {
     const node = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
@@ -138,10 +154,13 @@
       if (k === 'className') node.className = v;
       else if (k === 'textContent') node.textContent = v;
       else node.setAttribute(k, String(v));
+      if (['textContent', 'title', 'aria-label', 'placeholder'].includes(k)) rememberLocalizedValue(node, k, v);
     }
     for (const child of children) {
       if (child === null || child === undefined) continue;
-      node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+      const childNode = typeof child === 'string' ? document.createTextNode(child) : child;
+      if (typeof child === 'string') rememberLocalizedValue(childNode, 'textContent', child);
+      node.appendChild(childNode);
     }
     return node;
   }
@@ -169,6 +188,53 @@
   // ---------------------------------------------------------------------------
   // Pure parsing & formatting helpers
   // ---------------------------------------------------------------------------
+
+  function getLanguagePreference() {
+    const value = safeGetStorage(STORAGE_KEYS.language);
+    return ['zh', 'en'].includes(value) ? value : 'auto';
+  }
+
+  function uiText(en, zh) {
+    const preference = getLanguagePreference();
+    const language = preference === 'auto'
+      ? document.documentElement?.getAttribute('lang') || new URL(location.href).searchParams.get('hl') || ''
+      : preference;
+    const pair = [en, zh];
+    localizedValues.set(en, pair);
+    localizedValues.set(zh, pair);
+    // Creation-time labels are registered on their nodes. Bound the transient lookup cache.
+    while (localizedValues.size > 512) localizedValues.delete(localizedValues.keys().next().value);
+    return /^zh(?:-|$)/i.test(language) ? zh : en;
+  }
+
+  function setLanguagePreference(value) {
+    safeSetStorage(STORAGE_KEYS.language, ['auto', 'zh', 'en'].includes(value) ? value : 'auto');
+    // Walk mounted nodes only. Detached render trees can be garbage-collected.
+    const pending = [document.body];
+    while (pending.length) {
+      const node = pending.pop();
+      if (!node) continue;
+      for (const child of node.childNodes || []) pending.push(child);
+      for (const [property, pair] of localizedNodes.get(node) || []) {
+        const current = property === 'textContent' ? node.textContent : node.getAttribute(property);
+        if (!pair.includes(current)) continue;
+        const text = uiText(...pair);
+        if (property === 'textContent') node.textContent = text;
+        else node.setAttribute(property, text);
+      }
+    }
+    if (uiRefs.languageSelect) uiRefs.languageSelect.value = getLanguagePreference();
+    if (uiRefs.autoHighBtn) uiRefs.autoHighBtn.textContent = isAutoHighEnabled()
+      ? uiText('Auto High: ON', '自动高思考：开') : uiText('Auto High: OFF', '自动高思考：关');
+    renderQuotaUI();
+    syncWorkspaceModeUI();
+    syncTimeline();
+    renderProjectsSection(true);
+    syncNativeConversationDots();
+    for (const item of document.querySelectorAll('#gxu-menu-export-md, #gxu-menu-project-item')) item.remove();
+    syncMenuExportItem();
+    syncMenuProjectItem();
+  }
 
   function getAccountIndex(href = location.href) {
     try {
@@ -276,9 +342,9 @@
   }
 
   function formatResetTime(resetAt, nowMs = Date.now(), kind = '5h') {
-    if (!Number.isFinite(resetAt)) return 'Reset time unavailable';
+    if (!Number.isFinite(resetAt)) return uiText('Reset time unavailable', '重置时间不可用');
     const diffMs = resetAt - nowMs;
-    if (diffMs <= 0) return 'Refreshing soon';
+    if (diffMs <= 0) return uiText('Refreshing soon', '即将刷新');
 
     const totalMinutes = Math.max(1, Math.ceil(diffMs / 60000));
     const days = Math.floor(totalMinutes / 1440);
@@ -293,11 +359,13 @@
       const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
       const dayLabel = weekdays[dt.getDay()];
       const rel = days > 0 ? `${days}d ${hours}h` : `${hours}h ${mins}m`;
-      return `Resets in ${rel} · ${dayLabel} ${hh}:${mm}`;
+      const relZh = days > 0 ? `${days}天 ${hours}小时` : `${hours}小时 ${mins}分钟`;
+      return uiText(`Resets in ${rel} · ${dayLabel} ${hh}:${mm}`, `${relZh}后重置 · ${['周日', '周一', '周二', '周三', '周四', '周五', '周六'][dt.getDay()]} ${hh}:${mm}`);
     }
 
     const rel = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
-    return `Resets in ${rel} · ${hh}:${mm}`;
+    const relZh = hours > 0 ? `${hours}小时 ${mins}分钟` : `${mins}分钟`;
+    return uiText(`Resets in ${rel} · ${hh}:${mm}`, `${relZh}后重置 · ${hh}:${mm}`);
   }
 
   function extractConversationKey(pathname = location.pathname) {
@@ -314,7 +382,7 @@
   }
 
   function cleanPromptLines(rawText) {
-    if (typeof rawText !== 'string') return { title: '[Attachment]', body: '' };
+    if (typeof rawText !== 'string') return { title: uiText('[Attachment]', '[附件]'), body: '' };
     const stripped = rawText
       .replace(/^\s*(?:You said|你说|你說)\s*[:：]?\s*/i, '')
       .replace(/\r/g, '')
@@ -323,7 +391,7 @@
       .filter(Boolean);
 
     if (stripped.length === 0) {
-      return { title: '[Attachment]', body: '' };
+      return { title: uiText('[Attachment]', '[附件]'), body: '' };
     }
 
     const first = stripped[0];
@@ -342,7 +410,7 @@
   }
 
   function extractTurnPrompt(turnEl) {
-    if (!turnEl) return { title: '[Attachment]', body: '', raw: '' };
+    if (!turnEl) return { title: uiText('[Attachment]', '[附件]'), body: '', raw: '' };
     const queryLines = turnEl.querySelectorAll ? turnEl.querySelectorAll('.query-text-line') : [];
     if (queryLines && queryLines.length > 0) {
       const lines = Array.from(queryLines)
@@ -514,7 +582,7 @@
 
       .gxu-quota-mini-row {
         display: grid;
-        grid-template-columns: 16px 1fr auto;
+        grid-template-columns: max-content 1fr auto;
         align-items: center;
         gap: 5px;
         line-height: 1;
@@ -529,7 +597,7 @@
 
       .gxu-quota-mini-track {
         height: 3.5px;
-        min-width: 26px;
+        min-width: 0;
         border-radius: 999px;
         background: var(--gxu-track);
         overflow: hidden;
@@ -1582,6 +1650,7 @@
 
   let currentQuota = null;
   let quotaInFlight = null;
+  let quotaInFlightAccount = null;
   let displayMode = loadDisplayMode();
   let isGenerating = false;
 
@@ -1667,8 +1736,13 @@
         return currentQuota;
       }
     }
-    if (quotaInFlight) return quotaInFlight;
+    if (quotaInFlight) {
+      if (quotaInFlightAccount === accountIndex) return quotaInFlight;
+      await quotaInFlight;
+      return refreshQuota({ force });
+    }
 
+    quotaInFlightAccount = accountIndex;
     setQuotaLoading(true);
     quotaInFlight = (async () => {
       try {
@@ -1677,6 +1751,7 @@
 
         for (const sig of candidates) {
           const result = await queryWithSignature(accountIndex, sig);
+          if (getAccountIndex() !== accountIndex) return { ok: false, reason: 'account_changed' };
           if (result.ok) {
             result.accountIndex = accountIndex;
             currentQuota = result;
@@ -1695,6 +1770,7 @@
         const discovered = await discoverLatestSignature(accountIndex);
         if (discovered && !candidates.includes(discovered)) {
           const retry = await queryWithSignature(accountIndex, discovered);
+          if (getAccountIndex() !== accountIndex) return { ok: false, reason: 'account_changed' };
           if (retry.ok) {
             retry.accountIndex = accountIndex;
             currentQuota = retry;
@@ -1704,13 +1780,15 @@
           }
         }
 
-        if (!currentQuota) {
+        if (getAccountIndex() !== accountIndex) return { ok: false, reason: 'account_changed' };
+        if (!currentQuota || currentQuota.accountIndex !== accountIndex) {
           currentQuota = { ok: false, reason: 'unavailable', accountIndex };
         }
         renderQuotaUI();
         return currentQuota;
       } finally {
         quotaInFlight = null;
+        quotaInFlightAccount = null;
         setQuotaLoading(false);
       }
     })();
@@ -1742,19 +1820,19 @@
         id: 'gxu-avatar-quota',
         role: 'button',
         tabindex: '0',
-        'aria-label': 'View 5-hour and weekly usage limits',
+        'aria-label': uiText('View 5-hour and weekly usage limits', '查看 5 小时和每周用量上限'),
         'aria-expanded': 'false',
         'data-slot': 'fixed-gap',
         'data-hidden': 'true',
       },
       [
         h('div', { className: 'gxu-quota-mini-row', 'data-window': '5h' }, [
-          h('span', { className: 'gxu-quota-mini-label', textContent: '5h' }),
+          h('span', { className: 'gxu-quota-mini-label', textContent: uiText('5h', '5小时') }),
           h('div', { className: 'gxu-quota-mini-track' }, [mini5hFill]),
           mini5hVal,
         ]),
         h('div', { className: 'gxu-quota-mini-row', 'data-window': 'weekly' }, [
-          h('span', { className: 'gxu-quota-mini-label', textContent: '7d' }),
+          h('span', { className: 'gxu-quota-mini-label', textContent: uiText('7d', '7天') }),
           h('div', { className: 'gxu-quota-mini-track' }, [miniWkFill]),
           miniWkVal,
         ]),
@@ -1765,8 +1843,8 @@
       type: 'button',
       className: 'gxu-icon-btn',
       id: 'gxu-mode-btn',
-      title: 'Switch between Used % and Left %',
-      textContent: 'Used',
+      title: uiText('Switch between Used % and Left %', '切换已用与剩余百分比'),
+      textContent: uiText('Used', '已用'),
     });
 
     const refreshIcon = svg(
@@ -1793,7 +1871,7 @@
         type: 'button',
         className: 'gxu-icon-btn',
         id: 'gxu-refresh-btn',
-        title: 'Refresh usage limits',
+        title: uiText('Refresh usage limits', '刷新用量'),
       },
       [refreshIcon]
     );
@@ -1803,7 +1881,7 @@
       id: 'gxu-usage-link',
       target: '_blank',
       rel: 'noopener noreferrer',
-      title: 'Open Usage limits page',
+      title: uiText('Open Usage limits page', '打开用量上限页面'),
       textContent: '↗',
     });
 
@@ -1832,28 +1910,36 @@
         type: 'button',
         className: 'gxu-icon-btn',
         id: 'gxu-export-btn',
-        title: 'Export conversation as Markdown',
+        title: uiText('Export conversation as Markdown', '将对话导出为 Markdown'),
       },
       [exportIcon]
     );
 
     const pop5hPct = h('span', { className: 'gxu-pop-pct', id: 'gxu-pop-5h-pct', textContent: '--%' });
     const pop5hFill = h('div', { className: 'gxu-pop-fill', id: 'gxu-pop-5h-fill' });
-    const pop5hSub = h('span', { id: 'gxu-pop-5h-sub', textContent: 'Loading…' });
+    const pop5hSub = h('span', { id: 'gxu-pop-5h-sub', textContent: uiText('Loading…', '加载中…') });
     const pop5hRem = h('span', { id: 'gxu-pop-5h-rem', textContent: '' });
 
     const popWkPct = h('span', { className: 'gxu-pop-pct', id: 'gxu-pop-wk-pct', textContent: '--%' });
     const popWkFill = h('div', { className: 'gxu-pop-fill', id: 'gxu-pop-wk-fill' });
-    const popWkSub = h('span', { id: 'gxu-pop-wk-sub', textContent: 'Loading…' });
+    const popWkSub = h('span', { id: 'gxu-pop-wk-sub', textContent: uiText('Loading…', '加载中…') });
     const popWkRem = h('span', { id: 'gxu-pop-wk-rem', textContent: '' });
 
-    const popUpdated = h('span', { id: 'gxu-pop-updated', textContent: 'Syncing…' });
+    const languageSelect = h('select', { id: 'gxu-language-select', 'aria-label': uiText('Script language', '脚本语言'), style: 'color:inherit;background:transparent;border:1px solid currentColor;border-radius:6px;padding:3px' }, [
+      h('option', { value: 'auto', textContent: 'Auto' }),
+      h('option', { value: 'zh', textContent: '中文' }),
+      h('option', { value: 'en', textContent: 'EN' }),
+    ]);
+    languageSelect.value = getLanguagePreference();
+    languageSelect.addEventListener('change', () => setLanguagePreference(languageSelect.value));
+
+    const popUpdated = h('span', { id: 'gxu-pop-updated', textContent: uiText('Syncing…', '同步中…') });
     const workspaceModePill = h('span', {
       className: 'gxu-mode-pill',
       id: 'gxu-workspace-mode',
       'data-mode': 'chat',
       'data-hidden': 'true',
-      textContent: 'Chat',
+      textContent: uiText('Chat', '对话'),
     });
     const autoHighBtn = h('button', {
       type: 'button',
@@ -1861,21 +1947,21 @@
       id: 'gxu-auto-high-btn',
       'data-enabled': isAutoHighEnabled() ? 'true' : 'false',
       'data-workspace-mode': 'chat',
-      title: 'Automatically switch model thinking level to High in Chat mode',
-      textContent: isAutoHighEnabled() ? 'Auto High: ON' : 'Auto High: OFF',
+      title: uiText('Automatically switch model thinking level to High in Chat mode', '在对话模式中自动将思考级别设为高'),
+      textContent: isAutoHighEnabled() ? uiText('Auto High: ON', '自动高思考：开') : uiText('Auto High: OFF', '自动高思考：关'),
     });
 
     popoverEl = h('div', { className: 'gxu-quota-popover', id: 'gxu-quota-popover' }, [
       h('div', { className: 'gxu-pop-header' }, [
         h('div', { className: 'gxu-pop-title-wrap' }, [
-          h('div', { className: 'gxu-pop-title', textContent: 'Usage limits' }),
+          h('div', { className: 'gxu-pop-title', textContent: uiText('Usage limits', '用量上限') }),
           workspaceModePill,
         ]),
         h('div', { className: 'gxu-pop-actions' }, [exportBtn, modeBtn, refreshBtn, usageLink]),
       ]),
       h('div', { className: 'gxu-pop-section', 'data-window': '5h' }, [
         h('div', { className: 'gxu-pop-row' }, [
-          h('span', { className: 'gxu-pop-label', textContent: '5-hour limit' }),
+          h('span', { className: 'gxu-pop-label', textContent: uiText('5-hour limit', '5 小时上限') }),
           pop5hPct,
         ]),
         h('div', { className: 'gxu-pop-track' }, [pop5hFill]),
@@ -1883,7 +1969,7 @@
       ]),
       h('div', { className: 'gxu-pop-section', 'data-window': 'weekly' }, [
         h('div', { className: 'gxu-pop-row' }, [
-          h('span', { className: 'gxu-pop-label', textContent: 'Weekly limit' }),
+          h('span', { className: 'gxu-pop-label', textContent: uiText('Weekly limit', '每周上限') }),
           popWkPct,
         ]),
         h('div', { className: 'gxu-pop-track' }, [popWkFill]),
@@ -1891,11 +1977,13 @@
       ]),
       h('div', { className: 'gxu-pop-footer' }, [
         popUpdated,
+        languageSelect,
         autoHighBtn,
       ]),
     ]);
 
     uiRefs = {
+      languageSelect,
       mini5hFill,
       mini5hVal,
       miniWkFill,
@@ -1965,7 +2053,7 @@
       const next = !isAutoHighEnabled();
       setAutoHighEnabled(next);
       autoHighBtn.setAttribute('data-enabled', next ? 'true' : 'false');
-      autoHighBtn.textContent = next ? 'Auto High: ON' : 'Auto High: OFF';
+      autoHighBtn.textContent = next ? uiText('Auto High: ON', '自动高思考：开') : uiText('Auto High: OFF', '自动高思考：关');
       if (next) {
         autoHighDoneScopes.clear();
         autoHighUserOverrides.clear();
@@ -2227,9 +2315,9 @@
     if (!win) {
       refs.miniVal.textContent = '--%';
       refs.miniFill.style.width = '0%';
-      refs.popPct.textContent = 'Unavailable';
+      refs.popPct.textContent = uiText('Unavailable', '暂无数据');
       refs.popFill.style.width = '0%';
-      refs.popSub.textContent = 'No quota data reported';
+      refs.popSub.textContent = uiText('No quota data reported', '未返回用量数据');
       refs.popRem.textContent = '';
       return;
     }
@@ -2242,24 +2330,24 @@
     refs.miniFill.setAttribute('data-level', level);
 
     refs.popPct.textContent = displayMode === 'remaining'
-      ? `${win.remainingPct}% left`
-      : `${win.usedPct}% used`;
+      ? uiText(`${win.remainingPct}% left`, `剩余 ${win.remainingPct}%`)
+      : uiText(`${win.usedPct}% used`, `已用 ${win.usedPct}%`);
     refs.popFill.style.width = `${shownPct}%`;
     refs.popFill.setAttribute('data-level', level);
     refs.popSub.textContent = formatResetTime(win.resetAt, Date.now(), kind);
     refs.popRem.textContent = displayMode === 'remaining'
-      ? `${win.usedPct}% used`
-      : `${win.remainingPct}% left`;
+      ? uiText(`${win.usedPct}% used`, `已用 ${win.usedPct}%`)
+      : uiText(`${win.remainingPct}% left`, `剩余 ${win.remainingPct}%`);
   }
 
   function renderQuotaUI() {
     if (!badgeEl || !popoverEl) return;
-    uiRefs.modeBtn.textContent = displayMode === 'remaining' ? 'Left %' : 'Used %';
+    uiRefs.modeBtn.textContent = displayMode === 'remaining' ? uiText('Left %', '剩余 %') : uiText('Used %', '已用 %');
 
     if (!currentQuota || !currentQuota.ok) {
       const isSignedOut = currentQuota?.reason === 'signed_out';
-      const label = isSignedOut ? 'Auth' : '--%';
-      const sub = isSignedOut ? 'Please sign in to Gemini' : 'Click refresh or open Usage limits';
+      const label = isSignedOut ? uiText('Auth', '未登录') : '--%';
+      const sub = isSignedOut ? uiText('Please sign in to Gemini', '请登录 Gemini') : uiText('Click refresh or open Usage limits', '请刷新或打开用量上限页面');
       uiRefs.mini5hVal.textContent = label;
       uiRefs.miniWkVal.textContent = label;
       uiRefs.pop5hSub.textContent = sub;
@@ -2297,7 +2385,7 @@
       const dt = new Date(currentQuota.fetchedAt);
       const hh = String(dt.getHours()).padStart(2, '0');
       const mm = String(dt.getMinutes()).padStart(2, '0');
-      uiRefs.popUpdated.textContent = `Updated ${hh}:${mm}`;
+      uiRefs.popUpdated.textContent = uiText(`Updated ${hh}:${mm}`, `更新于 ${hh}:${mm}`);
     }
   }
 
@@ -2321,7 +2409,7 @@
     railEl = h('nav', {
       className: 'gxu-timeline-rail',
       id: 'gxu-timeline-rail',
-      'aria-label': 'Conversation timeline',
+      'aria-label': uiText('Conversation timeline', '对话时间线'),
       'data-hidden': 'true',
     });
 
@@ -2348,7 +2436,7 @@
         type: 'button',
         className: 'gxu-tc-bookmark',
         id: 'gxu-tc-bookmark',
-        title: 'Bookmark turn',
+        title: uiText('Bookmark turn', '收藏此轮对话'),
       },
       [bookmarkSvg]
     );
@@ -2401,6 +2489,7 @@
   function updateBookmarkButtonUI(active) {
     if (!cardRefs.bookmarkBtn || !cardRefs.bookmarkPath) return;
     cardRefs.bookmarkBtn.setAttribute('data-active', active ? 'true' : 'false');
+    cardRefs.bookmarkBtn.setAttribute('title', active ? uiText('Remove bookmark', '取消收藏此轮对话') : uiText('Bookmark turn', '收藏此轮对话'));
     cardRefs.bookmarkPath.setAttribute('fill', active ? 'currentColor' : 'none');
   }
 
@@ -2491,20 +2580,22 @@
     return `idx:${idx}:${snippet}`;
   }
 
+  function isScrollableContainer(el) {
+    if (!el || !(el.scrollHeight > el.clientHeight + 2)) return false;
+    const overflow = typeof getComputedStyle === 'function' ? getComputedStyle(el)?.overflowY : '';
+    return !overflow || /^(auto|scroll|overlay)$/.test(overflow);
+  }
+
   function findChatScroller(sampleTurnEl) {
-    const known = document.querySelector(SCROLLER_SELECTOR);
-    if (known) return known;
-    for (let node = sampleTurnEl?.parentElement; node && node !== document.body; node = node.parentElement) {
-      try {
-        const cs = getComputedStyle(node);
-        if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && node.scrollHeight > node.clientHeight) {
-          return node;
-        }
-      } catch {
-        // Ignore
-      }
+    for (let node = sampleTurnEl?.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+      if (isScrollableContainer(node)) return node;
     }
-    return null;
+    const known = Array.from(document.querySelectorAll(SCROLLER_SELECTOR));
+    return known.find((node) => node.contains(sampleTurnEl) && isScrollableContainer(node))
+      || known.find(isScrollableContainer)
+      || known.find((node) => node.contains(sampleTurnEl))
+      || known[0]
+      || null;
   }
 
   function bindScroller(nextScroller) {
@@ -2857,7 +2948,7 @@
     userEls.forEach((el, idx) => {
       const prompt = extractTurnPrompt(el);
       const text = (prompt.raw || '').trim();
-      if (text) entries.push({ role: 'user', el, order: idx * 2, text });
+      if (text || hasUserAttachment(el)) entries.push({ role: 'user', el, order: idx * 2, text: text || uiText('[Attachment]', '[附件]') });
     });
     modelEls.forEach((el, idx) => {
       const text = extractAssistantMarkdown(el);
@@ -2869,7 +2960,17 @@
       return domCmp !== 0 ? domCmp : a.order - b.order;
     });
 
-    return entries.map(({ role, text }) => ({ role, text }));
+    return entries.map(({ role, text, el }) => ({
+      role, text,
+      id:
+        el.getAttribute?.('data-message-id') ||
+        el.getAttribute?.('data-turn-id') ||
+        el.id ||
+        el.closest?.('[data-message-id]')?.getAttribute?.('data-message-id') ||
+        el.closest?.('[data-turn-id]')?.getAttribute?.('data-turn-id') ||
+        el.parentElement?.id ||
+        '',
+    }));
   }
 
   function getConversationTitle() {
@@ -2879,8 +2980,7 @@
     return firstTurn || 'Gemini Conversation';
   }
 
-  function buildConversationMarkdown() {
-    const messages = collectConversationMessages();
+  function buildConversationMarkdown(messages = collectConversationMessages()) {
     const title = getConversationTitle();
     const now = new Date();
     const pad = (n) => String(n).padStart(2, '0');
@@ -2919,23 +3019,212 @@
     return `${safeTitle}-${stamp}.md`;
   }
 
-  function exportConversationMarkdown() {
-    const md = buildConversationMarkdown();
-    const filename = buildExportFilename(getConversationTitle());
-    if (typeof Blob === 'function' && typeof URL?.createObjectURL === 'function') {
-      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = h('a', { href: url, download: filename, style: 'display:none' });
-      (document.body || document.documentElement).appendChild(a);
-      a.click?.();
-      a.remove?.();
-      setTimeout(() => URL.revokeObjectURL?.(url), 1500);
+  let exportInFlight = false;
+
+  function sameExportMessage(a, b) {
+    return a.role === b.role && (a.id && b.id ? a.id === b.id : a.text === b.text);
+  }
+
+  function mergeExportMessages(previous, next) {
+    if (!previous.length) return next.slice();
+    if (!next.length) return previous;
+    const containedAt = [];
+    for (let start = 0; start <= previous.length - next.length; start++) {
+      if (next.every((message, index) => sameExportMessage(previous[start + index], message))) containedAt.push(start);
     }
-    if (uiRefs.exportBtn) {
-      uiRefs.exportBtn.setAttribute('data-exported', 'true');
-      setTimeout(() => uiRefs.exportBtn?.removeAttribute('data-exported'), 1600);
+    if (containedAt.length > 1 && next.some((message) => !message.id)) {
+      throw new Error('Ambiguous repeated conversation messages');
     }
-    return { filename, markdown: md };
+    if (containedAt.length) return previous;
+    const overlaps = [];
+    for (let size = Math.min(previous.length, next.length); size > 0; size--) {
+      if (previous.slice(-size).every((message, index) => sameExportMessage(message, next[index]))) overlaps.push(size);
+    }
+    if (!overlaps.length) throw new Error('Conversation windows do not overlap');
+    if (overlaps.length > 1 && next.slice(0, overlaps[0]).some((message) => !message.id)) {
+      throw new Error('Ambiguous repeated conversation messages');
+    }
+    return previous.concat(next.slice(overlaps[0]));
+  }
+
+  async function loadFullConversation(scroller, report, options = {}) {
+    const interval = options.interval ?? 400;
+    const idlePolls = options.idlePolls ?? 6;
+    const timeout = options.timeout ?? 180000;
+    let deadline = Date.now() + timeout;
+    const progress = () => { deadline = Date.now() + timeout; };
+    const originalTop = scroller.scrollTop;
+    const originalMax = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    const wasAtBottom = originalMax > 0 && originalMax - originalTop <= 2;
+    const conversationKey = extractConversationKey();
+    const initialMessages = collectConversationMessages();
+    const messageKey = (message) => JSON.stringify([message.role, message.id || message.text]);
+    const seen = new Set(initialMessages.map(messageKey));
+    let largestWindow = initialMessages.length;
+    const wait = (delay) => new Promise((resolve) => setTimeout(resolve, delay));
+    const scroll = (top) => {
+      scroller.scrollTop = top;
+      scroller.dispatchEvent?.(new Event('scroll', { bubbles: true }));
+    };
+    const check = () => {
+      if (Date.now() > deadline) throw new Error('Conversation loading timed out');
+      if (extractConversationKey() !== conversationKey || scroller.isConnected === false) {
+        throw new Error('Conversation changed during export');
+      }
+    };
+    const loading = () => {
+      const selector = '[role="progressbar"], mat-spinner, .mat-mdc-progress-spinner, [data-test-id*="loading"]';
+      const roots = [scroller, scroller.parentElement, document.querySelector?.('chat-window, [data-test-id="chat-window"]')];
+      return roots.some((root) => Array.from(root?.querySelectorAll?.(selector) || []).some((el) => {
+        if (el.closest?.('#gxu-avatar-quota, #gxu-quota-popover, #gxu-projects-section') || !isTurnVisible(el)) return false;
+        const style = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
+        return style?.display !== 'none' && style?.visibility !== 'hidden' && style?.visibility !== 'collapse';
+      }));
+    };
+    const settle = async (requiredIdle = idlePolls, pollInterval = interval) => {
+      let stable = 0;
+      let signature = '';
+      let height = scroller.scrollHeight;
+      while (stable < requiredIdle) {
+        await wait(pollInterval);
+        check();
+        const messages = collectConversationMessages();
+        const keys = messages.map(messageKey);
+        if (messages.length > largestWindow || keys.some((key) => !seen.has(key))) progress();
+        largestWindow = Math.max(largestWindow, messages.length);
+        for (const key of keys) seen.add(key);
+        const next = JSON.stringify(messages);
+        const currentHeight = scroller.scrollHeight;
+        if (next === signature && Math.abs(currentHeight - height) <= 2 && !loading()) {
+          stable++;
+        } else {
+          stable = 0;
+          height = currentHeight;
+        }
+        signature = next;
+        report(messages.filter((message) => message.role === 'user').length);
+        if (stable >= requiredIdle) return { messages, signature, height: currentHeight };
+      }
+    };
+    try {
+      // A prepend can move scrollTop away from zero, so revisit the top after each batch.
+      let stableTop = 0;
+      let top;
+      while (stableTop < 2) {
+        check();
+        if (scroller.scrollTop <= 2 && scroller.scrollHeight > scroller.clientHeight + 2) {
+          scroll(Math.min(120, scroller.scrollHeight - scroller.clientHeight));
+          if (interval > 10) await wait(30);
+        }
+        scroll(0);
+        if (typeof WheelEvent === 'function') {
+          scroller.dispatchEvent?.(new WheelEvent('wheel', { deltaY: -600, bubbles: true, cancelable: true }));
+        }
+        scroller.querySelector(USER_TURN_SELECTOR)?.scrollIntoView?.({ block: 'start' });
+        scroll(0);
+        const current = await settle();
+        stableTop = top && current.signature === top.signature && Math.abs(current.height - top.height) <= 2
+          && scroller.scrollTop <= 2 ? stableTop + 1 : 0;
+        top = current;
+      }
+      const topMessages = top.messages;
+      const containsWindow = (all, window) => window.length === 0 || all.some((_, start) =>
+        start + window.length <= all.length && window.every((message, index) => sameExportMessage(message, all[start + index])));
+      const maxScroll = () => Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      // Gemini currently retains loaded turns. Prove retention with one bottom jump before crawling.
+      scroll(maxScroll());
+      const { messages: bottomMessages } = await settle();
+      const retained = maxScroll() - scroller.scrollTop <= 2
+        && topMessages.length > 0 && bottomMessages.length >= topMessages.length
+        && topMessages.every((message, index) => sameExportMessage(message, bottomMessages[index]))
+        && containsWindow(bottomMessages, initialMessages);
+      let messages;
+      if (retained) {
+        messages = bottomMessages;
+      } else {
+        scroll(0);
+        ({ messages } = await settle());
+        let furthestPosition = scroller.scrollTop;
+        let stalled = 0;
+        while (maxScroll() - scroller.scrollTop > 2) {
+          check();
+          const before = scroller.scrollTop;
+          scroll(Math.min(maxScroll(), before + Math.max(1, scroller.clientHeight * 0.65)));
+          const { messages: nextMessages } = await settle(Math.min(2, idlePolls), Math.min(interval, 100));
+          messages = mergeExportMessages(messages, nextMessages);
+          report(messages.filter((message) => message.role === 'user').length);
+          // Browser scroll offsets can be fractional and layout can shrink during hydration.
+          if (scroller.scrollTop > before + 0.5 || maxScroll() - scroller.scrollTop <= 2) {
+            stalled = 0;
+            if (scroller.scrollTop > furthestPosition + 0.5) {
+              furthestPosition = scroller.scrollTop;
+              progress();
+            }
+          } else if (++stalled >= 3) {
+            throw new Error('Conversation scroller did not advance');
+          }
+        }
+        if (!containsWindow(messages, initialMessages)) messages = mergeExportMessages(messages, initialMessages);
+      }
+      console.info('[Gemini Usage Timeline] Export history loaded:', {
+        scrollerTag: scroller.tagName,
+        scrollerId: scroller.id,
+        initialCount: initialMessages.length,
+        finalCount: messages.length,
+        scrollHeight: scroller.scrollHeight,
+      });
+      return messages;
+    } finally {
+      if (scroller.isConnected !== false && extractConversationKey() === conversationKey) {
+        scroll(wasAtBottom ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : originalTop);
+        scheduleUISync();
+      }
+    }
+  }
+
+  async function exportConversationMarkdown(options = {}) {
+    if (exportInFlight) return null;
+    exportInFlight = true;
+    const status = h('div', { role: 'status', 'aria-live': 'polite' });
+    Object.assign(status.style, { position: 'fixed', right: '24px', bottom: '24px', zIndex: '2147483647', padding: '10px 14px', borderRadius: '8px', background: '#303134', color: '#fff', fontSize: '14px' });
+    (document.body || document.documentElement).appendChild(status);
+    const report = (count) => {
+      status.textContent = uiText(`Loading full chat (${count} turns)…`, `正在加载完整对话（已加载 ${count} 轮）…`);
+      uiRefs.exportBtn?.setAttribute('title', status.textContent);
+    };
+    report(0);
+    try {
+      const scroller = findChatScroller(document.querySelector(USER_TURN_SELECTOR));
+      const messages = scroller
+        ? await loadFullConversation(scroller, report, options)
+        : collectConversationMessages();
+      if (!messages.length) throw new Error('Conversation has no exportable messages');
+      const md = buildConversationMarkdown(messages);
+      const filename = buildExportFilename(getConversationTitle());
+      if (typeof Blob === 'function' && typeof URL?.createObjectURL === 'function') {
+        const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = h('a', { href: url, download: filename, style: 'display:none' });
+        (document.body || document.documentElement).appendChild(a);
+        a.click?.();
+        a.remove?.();
+        setTimeout(() => URL.revokeObjectURL?.(url), 1500);
+      }
+      if (uiRefs.exportBtn) {
+        uiRefs.exportBtn.setAttribute('data-exported', 'true');
+        setTimeout(() => uiRefs.exportBtn?.removeAttribute('data-exported'), 1600);
+      }
+      status.remove();
+      return { filename, markdown: md };
+    } catch (error) {
+      console.error('[Gemini Usage Timeline] Export failed:', error);
+      status.textContent = uiText('Could not load the full conversation. Please try again.', '无法加载完整对话，请重试。');
+      setTimeout(() => status.remove(), 6000);
+      return null;
+    } finally {
+      exportInFlight = false;
+      uiRefs.exportBtn?.setAttribute('title', uiText('Export conversation as Markdown', '将对话导出为 Markdown'));
+    }
   }
 
   function closeActiveMenuOverlay(triggerBtn = null) {
@@ -2952,17 +3241,26 @@
     }
   }
 
+  const MENU_PDF_RE = /download\s*pdf|[下]?[载載]\s*pdf/i;
+  const MENU_DOCS_RE = /export\s*to\s*docs|[导導]出到|匯出至/i;
+  const MENU_PIN_RE = /(?:^|[^a-z])(?:un)?pin(?:[^a-z]|$)|置[顶頂]|固定/i;
+  const MENU_DELETE_RE = /\bdelete\b|[删刪]除/i;
+
+  function menuItemLabel(el) {
+    return [el.getAttribute?.('aria-label'), el.getAttribute?.('title'), el.innerText || el.textContent].filter(Boolean).join(' ');
+  }
+
   function isTopRightConversationMenu(menuEl) {
     if (!menuEl) return false;
     const items = Array.from(menuEl.querySelectorAll?.('button, [role="menuitem"], a') || []);
     if (items.length === 0) return false;
-    const labels = items.map((el) => (el.textContent || '').trim());
-    const hasExportOrPdf = labels.some((t) => /download\s*pdf|export\s*to\s*docs|下载\s*pdf|导出到/i.test(t));
+    const labels = items.map(menuItemLabel);
+    const hasExportOrPdf = labels.some((t) => MENU_PDF_RE.test(t) || MENU_DOCS_RE.test(t));
     if (hasExportOrPdf) return true;
 
     const hasChatActions =
-      labels.some((t) => /pin|置顶|固定/i.test(t)) &&
-      labels.some((t) => /delete|删除/i.test(t));
+      labels.some((t) => MENU_PIN_RE.test(t)) &&
+      labels.some((t) => MENU_DELETE_RE.test(t));
     if (!hasChatActions) return false;
 
     if (menuEl.getBoundingClientRect) {
@@ -2985,8 +3283,8 @@
       if (!isTopRightConversationMenu(menu)) continue;
 
       const existingItems = Array.from(container.children || []);
-      const downloadPdfItem = existingItems.find((el) => /download\s*pdf|下载\s*pdf/i.test((el.textContent || '').trim()));
-      const exportDocsItem = existingItems.find((el) => /export\s*to\s*docs|导出到/i.test((el.textContent || '').trim()));
+      const downloadPdfItem = existingItems.find((el) => MENU_PDF_RE.test(menuItemLabel(el)));
+      const exportDocsItem = existingItems.find((el) => MENU_DOCS_RE.test(menuItemLabel(el)));
       const templateItem = downloadPdfItem || exportDocsItem || existingItems[0];
 
       let itemBtn;
@@ -2996,6 +3294,8 @@
         itemBtn.removeAttribute?.('data-test-id');
         itemBtn.removeAttribute?.('jslog');
         itemBtn.removeAttribute?.('aria-describedby');
+        itemBtn.removeAttribute?.('aria-labelledby');
+        itemBtn.setAttribute('aria-label', uiText('Export Markdown', '导出 Markdown'));
         const iconEl = itemBtn.querySelector?.('mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded');
         if (iconEl) {
           const hasFonticon = Boolean(iconEl.hasAttribute?.('fonticon'));
@@ -3032,7 +3332,7 @@
         }
         const labelEl = itemBtn.querySelector?.('.mat-mdc-menu-item-text, .mdc-list-item__primary-text');
         if (labelEl) {
-          labelEl.textContent = 'Export Markdown';
+          labelEl.textContent = uiText('Export Markdown', '导出 Markdown');
         } else {
           const walker = typeof document.createTreeWalker === 'function' ? document.createTreeWalker(itemBtn, 4) : null;
           const textNodes = [];
@@ -3051,9 +3351,9 @@
             textNodes.find((x) => !x.hidden && !/^[a-z][a-z0-9_]*$/.test(x.text)) ||
             textNodes[textNodes.length - 1];
           if (labelNode) {
-            labelNode.node.textContent = 'Export Markdown';
+            labelNode.node.textContent = uiText('Export Markdown', '导出 Markdown');
           } else {
-            itemBtn.textContent = 'Export Markdown';
+            itemBtn.textContent = uiText('Export Markdown', '导出 Markdown');
           }
         }
       } else {
@@ -3083,7 +3383,7 @@
             className: 'mat-mdc-menu-item mat-focus-indicator gxu-menu-export-item--fallback',
             id: 'gxu-menu-export-md',
           },
-          [icon, h('span', { className: 'mat-mdc-menu-item-text', textContent: 'Export Markdown' })]
+          [icon, h('span', { className: 'mat-mdc-menu-item-text', textContent: uiText('Export Markdown', '导出 Markdown') })]
         );
       }
 
@@ -3093,7 +3393,7 @@
         closeActiveMenuOverlay();
       });
 
-      const deleteItem = existingItems.find((el) => /delete|删除/i.test((el.textContent || '').trim()));
+      const deleteItem = existingItems.find((el) => MENU_DELETE_RE.test(menuItemLabel(el)));
       if (exportDocsItem && exportDocsItem.nextElementSibling) {
         container.insertBefore(itemBtn, exportDocsItem.nextElementSibling);
       } else if (deleteItem) {
@@ -3263,7 +3563,7 @@
       } else {
         setAttrIfChanged(uiRefs.workspaceModePill, 'data-hidden', 'false');
         setAttrIfChanged(uiRefs.workspaceModePill, 'data-mode', mode);
-        uiRefs.workspaceModePill.textContent = mode === 'task' ? 'Task' : 'Chat';
+        uiRefs.workspaceModePill.textContent = mode === 'task' ? uiText('Task', '任务') : uiText('Chat', '对话');
       }
     }
     if (uiRefs.autoHighBtn) {
@@ -3272,8 +3572,8 @@
         uiRefs.autoHighBtn,
         'title',
         mode === 'task'
-          ? 'Task mode has no thinking-level menu (Auto High applies in Chat mode)'
-          : 'Automatically switch model thinking level to High in Chat mode'
+          ? uiText('Task mode has no thinking-level menu (Auto High applies in Chat mode)', '任务模式没有思考级别菜单（仅在对话模式中自动设为高）')
+          : uiText('Automatically switch model thinking level to High in Chat mode', '在对话模式中自动将思考级别设为高')
       );
     }
     return mode;
@@ -3288,7 +3588,7 @@
     const effectiveLabel = cleanedText || ariaSelection || aria;
     const combinedSelection = `${cleanedText} ${ariaSelection}`.trim() || aria;
 
-    const isAuto = /^(?:auto|自动)(?:\b|\s|$)/i.test(effectiveLabel) || /^(?:auto|自动)$/i.test(ariaSelection);
+    const isAuto = /^(?:auto(?:\b|\s|$)|自动|自動)/i.test(effectiveLabel) || /^(?:auto|自动|自動)$/i.test(ariaSelection);
     const isHigh = /\bhigh\b|(?:^|\s)高(?:$|\s)/i.test(combinedSelection);
     const modelBase =
       effectiveLabel
@@ -3303,7 +3603,7 @@
   function findModePickerButton() {
     const btns = Array.from(
       document.querySelectorAll?.(
-        '[data-test-id="bard-mode-menu-button"], [data-testid="bard-mode-menu-button"], button[aria-label^="Selected model:"], button[aria-label*="mode picker" i]'
+        '[data-test-id="bard-mode-menu-button"], [data-testid="bard-mode-menu-button"], button[aria-label^="Selected model:"], button[aria-label*="mode picker" i], button[aria-label*="已选择的模型"], button[aria-label*="已選取的模型"], button[aria-label*="选择模型"], button[aria-label*="選擇模型"]'
       ) || []
     );
     for (const btn of btns) {
@@ -3399,13 +3699,10 @@
   }
 
   function findStopControl() {
-    return (
-      document.querySelector?.('.send-button.stop') ||
-      document.querySelector?.('button[aria-label*="Stop" i]') ||
-      document.querySelector?.('button[aria-label*="停止"]') ||
-      document.querySelector?.('mat-icon[fonticon="stop"], [data-mat-icon-name="stop"]') ||
-      null
-    );
+    const controls = document.querySelectorAll?.(
+      '.send-button.stop, button[aria-label*="Stop" i], button[aria-label*="停止"], mat-icon[fonticon="stop"], [data-mat-icon-name="stop"]'
+    ) || [];
+    return Array.from(controls).find(isElementRendered) || null;
   }
 
   function isCurrentlyGenerating() {
@@ -3506,6 +3803,7 @@
     } catch {
       document.documentElement?.classList?.remove('gxu-auto-thinking-stealth');
       autoHighInFlight = false;
+      if ((autoHighAttempts.get(scopeKey) || 0) < 3) setTimeout(() => ensureHighThinkingLevel(), 500);
       return false;
     }
 
@@ -3561,12 +3859,7 @@
               ).filter(isModelOptionItem);
               if (modelOptions.length > 0) {
                 outcome = 'no_thinking_menu';
-                const hasAutoOption = modelOptions.some((el) =>
-                  /^(?:auto|自动)\b/i.test(stripMaterialIconLigatures(el.innerText || el.textContent || ''))
-                );
-                if (!hasAutoOption && convKey && !isDraftConversationKey(convKey)) {
-                  detectedTaskConvs.add(convKey);
-                }
+
               }
             }
           }
@@ -3594,8 +3887,10 @@
         autoHighInFlight = false;
         syncWorkspaceModeUI();
 
-        if (outcome === 'already_high' || outcome === 'unsupported' || outcome === 'no_thinking_menu') {
+        if (outcome === 'already_high' || outcome === 'unsupported') {
           autoHighDoneScopes.add(scopeKey);
+        } else if (outcome === 'retry' || outcome === 'no_thinking_menu') {
+          if ((autoHighAttempts.get(scopeKey) || 0) < 3) setTimeout(() => ensureHighThinkingLevel(), 500);
         } else if (outcome === 'clicked_high') {
           const updatedBtn = findModePickerButton() || btn;
           if (extractModeButtonMeta(updatedBtn).isHigh) {
@@ -3636,7 +3931,6 @@
   let projectState = null;
   let lastSidebarMenuConv = null;
   let lastProjectsRenderSig = '';
-  let lastConvDotsSig = '';
 
   function normalizeConversationId(raw) {
     if (!raw || typeof raw !== 'string') return '';
@@ -3666,7 +3960,7 @@
     const sidebarTitle = sidebarLink
       ? stripMaterialIconLigatures(sidebarLink.innerText || sidebarLink.textContent || '')
       : '';
-    const title = sidebarTitle || getConversationTitle() || `Chat ${convId.slice(0, 6)}`;
+    const title = sidebarTitle || getConversationTitle() || uiText(`Chat ${convId.slice(0, 6)}`, `对话 ${convId.slice(0, 6)}`);
     return {
       convId,
       href: buildConversationHref(convId),
@@ -3705,7 +3999,7 @@
           items.push({
             convId,
             href: buildConversationHref(convId),
-            title: String(it?.title || '').trim().slice(0, 120) || `Chat ${convId.slice(0, 6)}`,
+            title: String(it?.title || '').trim().slice(0, 120) || uiText(`Chat ${convId.slice(0, 6)}`, `对话 ${convId.slice(0, 6)}`),
             addedAt: Number.isFinite(it?.addedAt) ? it.addedAt : Date.now(),
           });
         }
@@ -3827,10 +4121,10 @@
   }
 
   async function syncProjectsWithWebDav({ silent = false } = {}) {
-    if (webdavSyncInFlight) return { ok: false, message: 'Sync already in progress' };
+    if (webdavSyncInFlight) return { ok: false, message: uiText('Sync already in progress', '同步正在进行中') };
     const cfg = loadWebDavConfig();
     const targetUrl = buildWebDavFileUrl(cfg);
-    if (!targetUrl) return { ok: false, message: 'WebDAV URL is empty' };
+    if (!targetUrl) return { ok: false, message: uiText('WebDAV URL is empty', 'WebDAV 地址为空') };
 
     webdavSyncInFlight = true;
     try {
@@ -3847,7 +4141,7 @@
           remoteState = null;
         }
       } else if (getRes.status !== 404) {
-        return { ok: false, message: `GET failed (HTTP ${getRes.status})` };
+        return { ok: false, message: uiText(`GET failed (HTTP ${getRes.status})`, `读取失败（HTTP ${getRes.status}）`) };
       }
 
       const local = ensureProjectStateLoaded();
@@ -3871,7 +4165,7 @@
       const payload = JSON.stringify(local, null, 2);
       const putRes = await webdavRequest('PUT', targetUrl, { ...headers, 'Content-Type': 'application/json; charset=utf-8' }, payload);
       if (putRes.status < 200 || putRes.status >= 300) {
-        return { ok: false, message: `PUT failed (HTTP ${putRes.status})` };
+        return { ok: false, message: uiText(`PUT failed (HTTP ${putRes.status})`, `写入失败（HTTP ${putRes.status}）`) };
       }
 
       safeSetStorage(STORAGE_KEYS.projectsPrefix + projectStateAccount, payload);
@@ -3879,9 +4173,9 @@
       saveWebDavConfig(cfg);
       renderProjectsSection(true);
       syncNativeConversationDots(true);
-      return { ok: true, message: `Synced ${local.projects.length} projects` };
+      return { ok: true, message: uiText(`Synced ${local.projects.length} projects`, `已同步 ${local.projects.length} 个项目`) };
     } catch (err) {
-      return { ok: false, message: err?.message || 'WebDAV sync failed' };
+      return { ok: false, message: err?.message || uiText('WebDAV sync failed', 'WebDAV 同步失败') };
     } finally {
       webdavSyncInFlight = false;
     }
@@ -3958,7 +4252,7 @@
 
     const cleanTitle =
       String(convInfo?.title || '').trim().slice(0, 120) ||
-      `Chat ${convId.slice(0, 6)}`;
+      uiText(`Chat ${convId.slice(0, 6)}`, `对话 ${convId.slice(0, 6)}`);
 
     // Move semantics: keep each conversation in at most one project
     for (const p of state.projects) {
@@ -4287,12 +4581,12 @@
     clearChildren(projectModalBackdropEl);
 
     let selectedColor = project?.color || PROJECT_COLORS[ensureProjectStateLoaded().projects.length % PROJECT_COLORS.length];
-    const titleText = mode === 'rename' ? 'Rename project' : 'New project';
+    const titleText = mode === 'rename' ? uiText('Rename project', '重命名项目') : uiText('New project', '新建项目');
 
     const input = h('input', {
       type: 'text',
       className: 'gxu-modal-input',
-      placeholder: 'Project name (e.g. Conduit, VPS, Research)',
+      placeholder: uiText('Project name (e.g. Conduit, VPS, Research)', '项目名称（例如：资料整理）'),
       maxlength: '60',
     });
     input.value = project?.name || '';
@@ -4303,7 +4597,7 @@
         className: 'gxu-color-swatch',
         'data-color': c,
         'data-selected': c === selectedColor ? 'true' : 'false',
-        'aria-label': `Color ${c}`,
+        'aria-label': uiText(`Color ${c}`, `颜色 ${c}`),
         style: `background:${c}`,
       });
       btn.addEventListener('click', () => {
@@ -4344,14 +4638,14 @@
       }
     });
 
-    const cancelBtn = h('button', { type: 'button', className: 'gxu-modal-btn', textContent: 'Cancel' });
+    const cancelBtn = h('button', { type: 'button', className: 'gxu-modal-btn', textContent: uiText('Cancel', '取消') });
     cancelBtn.addEventListener('click', closeModal);
 
     const saveBtn = h('button', {
       type: 'button',
       className: 'gxu-modal-btn',
       'data-primary': 'true',
-      textContent: mode === 'rename' ? 'Save' : 'Create',
+      textContent: mode === 'rename' ? uiText('Save', '保存') : uiText('Create', '创建'),
     });
     saveBtn.addEventListener('click', submit);
 
@@ -4392,13 +4686,13 @@
 
     if (!submenu) {
       projectPickerEl.appendChild(
-        h('div', { className: 'gxu-fm-head', textContent: `Move "${convInfo.title}"` })
+        h('div', { className: 'gxu-fm-head', textContent: uiText(`Move "${convInfo.title}"`, `移动「${convInfo.title}」`) })
       );
     }
 
     if (state.projects.length === 0) {
       projectPickerEl.appendChild(
-        h('div', { className: 'gxu-proj-empty', textContent: 'No projects yet' })
+        h('div', { className: 'gxu-proj-empty', textContent: uiText('No projects yet', '还没有项目') })
       );
     } else {
       for (const proj of state.projects) {
@@ -4425,7 +4719,7 @@
       projectPickerEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
       const removeBtn = h('button', { type: 'button', className: 'gxu-fm-item', 'data-danger': 'true' }, [
         makeCloseSvg(),
-        h('span', { className: 'gxu-fm-label', textContent: `Remove from ${currentProj.name}` }),
+        h('span', { className: 'gxu-fm-label', textContent: uiText(`Remove from ${currentProj.name}`, `从「${currentProj.name}」移除`) }),
       ]);
       removeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -4438,7 +4732,7 @@
     projectPickerEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
     const newBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
       makePlusSvg(14),
-      h('span', { className: 'gxu-fm-label', textContent: 'New project & add…' }),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('New project & add…', '新建项目并添加…') }),
     ]);
     newBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -4465,7 +4759,7 @@
         makePlusSvg(14),
         h('span', {
           className: 'gxu-fm-label',
-          textContent: alreadyIn ? 'Remove current chat' : 'Add current chat',
+          textContent: alreadyIn ? uiText('Remove current chat', '移除当前对话') : uiText('Add current chat', '添加当前对话'),
         }),
       ]);
       addCurBtn.addEventListener('click', () => {
@@ -4478,7 +4772,7 @@
     }
 
     const renameBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
-      h('span', { className: 'gxu-fm-label', textContent: 'Rename / Change color' }),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('Rename / Change color', '重命名或更改颜色') }),
     ]);
     renameBtn.addEventListener('click', () => {
       openProjectModal({ mode: 'rename', project: proj });
@@ -4486,7 +4780,7 @@
     projectActionsMenuEl.appendChild(renameBtn);
 
     const deleteBtn = h('button', { type: 'button', className: 'gxu-fm-item', 'data-danger': 'true' }, [
-      h('span', { className: 'gxu-fm-label', textContent: 'Delete project' }),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('Delete project', '删除项目') }),
     ]);
     deleteBtn.addEventListener('click', () => {
       deleteProject(proj.id);
@@ -4513,13 +4807,13 @@
     const userInput = h('input', {
       type: 'text',
       className: 'gxu-modal-input',
-      placeholder: 'Username',
+      placeholder: uiText('Username', '用户名'),
       value: cfg.username,
     });
     const passInput = h('input', {
       type: 'password',
       className: 'gxu-modal-input',
-      placeholder: 'Password / App password',
+      placeholder: uiText('Password / App password', '密码 / 应用专用密码'),
       value: cfg.password,
     });
     const pathInput = h('input', {
@@ -4533,7 +4827,7 @@
 
     const statusEl = h('div', {
       className: 'gxu-webdav-status',
-      textContent: cfg.lastSyncAt ? `Last synced: ${new Date(cfg.lastSyncAt).toLocaleTimeString()}` : 'Shares gemini-projects.json with Android Gemini Companion.',
+      textContent: cfg.lastSyncAt ? uiText(`Last synced: ${new Date(cfg.lastSyncAt).toLocaleTimeString()}`, `上次同步：${new Date(cfg.lastSyncAt).toLocaleTimeString()}`) : uiText('Shares gemini-projects.json with Android Gemini Companion.', '与 Android 版 Gemini Companion 共用 gemini-projects.json。'),
     });
 
     const closeModal = () => projectModalBackdropEl.setAttribute('data-open', 'false');
@@ -4551,31 +4845,31 @@
       return next;
     };
 
-    const cancelBtn = h('button', { type: 'button', className: 'gxu-modal-btn', textContent: 'Close' });
+    const cancelBtn = h('button', { type: 'button', className: 'gxu-modal-btn', textContent: uiText('Close', '关闭') });
     cancelBtn.addEventListener('click', closeModal);
 
-    const syncBtn = h('button', { type: 'button', className: 'gxu-modal-btn', 'data-primary': 'true', textContent: 'Save & Sync' });
+    const syncBtn = h('button', { type: 'button', className: 'gxu-modal-btn', 'data-primary': 'true', textContent: uiText('Save & Sync', '保存并同步') });
     syncBtn.addEventListener('click', async () => {
       const next = persistCfg();
       if (!next.url) {
-        statusEl.textContent = 'WebDAV disabled (URL cleared).';
+        setLocalizedTextValue(statusEl, uiText('WebDAV disabled (URL cleared).', 'WebDAV 已停用（网址已清空）。'));
         statusEl.removeAttribute('data-error');
         return;
       }
-      statusEl.textContent = 'Syncing with WebDAV…';
+      setLocalizedTextValue(statusEl, uiText('Syncing with WebDAV…', '正在与 WebDAV 同步…'));
       statusEl.removeAttribute('data-error');
       const res = await syncProjectsWithWebDav({ silent: false });
-      statusEl.textContent = res.message;
+      setLocalizedTextValue(statusEl, res.message);
       if (!res.ok) statusEl.setAttribute('data-error', 'true');
     });
 
     const card = h('div', { className: 'gxu-modal-card', role: 'dialog', 'aria-modal': 'true' }, [
-      h('div', { className: 'gxu-modal-title', textContent: 'WebDAV Sync (Desktop ↔ Android)' }),
-      h('div', { className: 'gxu-webdav-field' }, [h('span', { className: 'gxu-webdav-label', textContent: 'Server URL' }), urlInput]),
-      h('div', { className: 'gxu-webdav-field' }, [h('span', { className: 'gxu-webdav-label', textContent: 'Username' }), userInput]),
-      h('div', { className: 'gxu-webdav-field' }, [h('span', { className: 'gxu-webdav-label', textContent: 'Password' }), passInput]),
-      h('div', { className: 'gxu-webdav-field' }, [h('span', { className: 'gxu-webdav-label', textContent: 'Remote JSON Path' }), pathInput]),
-      h('label', { className: 'gxu-webdav-check' }, [autoCheckbox, h('span', { textContent: 'Auto-sync on startup & changes' })]),
+      h('div', { className: 'gxu-modal-title', textContent: uiText('WebDAV Sync (Desktop ↔ Android)', 'WebDAV 同步（桌面端 ↔ Android）') }),
+      h('div', { className: 'gxu-webdav-field' }, [h('span', { className: 'gxu-webdav-label', textContent: uiText('Server URL', '服务器地址') }), urlInput]),
+      h('div', { className: 'gxu-webdav-field' }, [h('span', { className: 'gxu-webdav-label', textContent: uiText('Username', '用户名') }), userInput]),
+      h('div', { className: 'gxu-webdav-field' }, [h('span', { className: 'gxu-webdav-label', textContent: uiText('Password', '密码') }), passInput]),
+      h('div', { className: 'gxu-webdav-field' }, [h('span', { className: 'gxu-webdav-label', textContent: uiText('Remote JSON Path', '远程 JSON 路径') }), pathInput]),
+      h('label', { className: 'gxu-webdav-check' }, [autoCheckbox, h('span', { textContent: uiText('Auto-sync on startup & changes', '启动及内容变更时自动同步') })]),
       statusEl,
       h('div', { className: 'gxu-modal-actions' }, [cancelBtn, syncBtn]),
     ]);
@@ -4593,7 +4887,7 @@
 
     const replaceOn = isReplaceNotebooksEnabled();
     const replaceBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
-      h('span', { className: 'gxu-fm-label', textContent: 'Replace Notebooks' }),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('Replace Notebooks', '替换笔记本') }),
       replaceOn ? h('span', { className: 'gxu-fm-check', textContent: '✓' }) : null,
     ]);
     replaceBtn.addEventListener('click', () => {
@@ -4603,7 +4897,7 @@
 
     const webdavCfg = loadWebDavConfig();
     const webdavBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
-      h('span', { className: 'gxu-fm-label', textContent: 'WebDAV Sync…' }),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('WebDAV Sync…', 'WebDAV 同步…') }),
     ]);
     webdavBtn.addEventListener('click', () => {
       openWebDavModal();
@@ -4613,7 +4907,7 @@
     projectActionsMenuEl.appendChild(webdavBtn);
     if (webdavCfg.enabled && webdavCfg.url) {
       const syncNowBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
-        h('span', { className: 'gxu-fm-label', textContent: 'Sync WebDAV now' }),
+        h('span', { className: 'gxu-fm-label', textContent: uiText('Sync WebDAV now', '立即同步 WebDAV') }),
       ]);
       syncNowBtn.addEventListener('click', () => {
         closeProjectPopups();
@@ -4624,7 +4918,7 @@
     projectActionsMenuEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
 
     const exportBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
-      h('span', { className: 'gxu-fm-label', textContent: 'Export projects (JSON)' }),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('Export projects (JSON)', '导出项目（JSON）') }),
     ]);
     exportBtn.addEventListener('click', () => {
       exportProjectsJson();
@@ -4632,7 +4926,7 @@
     });
 
     const importBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
-      h('span', { className: 'gxu-fm-label', textContent: 'Import projects (JSON)' }),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('Import projects (JSON)', '导入项目（JSON）') }),
     ]);
     importBtn.addEventListener('click', () => {
       closeProjectPopups();
@@ -4654,9 +4948,9 @@
       {
         type: 'button',
         className: 'gxu-proj-title-btn',
-        title: 'Toggle Projects section',
+        title: uiText('Toggle Projects section', '展开或收起项目'),
       },
-      [h('span', { textContent: 'Projects' }), projectsChevronEl]
+      [h('span', { textContent: uiText('Projects', '项目') }), projectsChevronEl]
     );
     titleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -4690,7 +4984,7 @@
         type: 'button',
         className: 'gxu-proj-icon-btn',
         id: 'gxu-proj-add-current-btn',
-        title: 'Add current conversation to a Project',
+        title: uiText('Add current conversation to a Project', '将当前对话添加到项目'),
         'data-hidden': 'true',
       },
       [folderPlusIcon]
@@ -4709,7 +5003,7 @@
         type: 'button',
         className: 'gxu-proj-icon-btn',
         id: 'gxu-proj-new-btn',
-        title: 'New project',
+        title: uiText('New project', '新建项目'),
       },
       [makePlusSvg(14)]
     );
@@ -4724,7 +5018,7 @@
         type: 'button',
         className: 'gxu-proj-icon-btn',
         id: 'gxu-proj-backup-btn',
-        title: 'Export / Import projects',
+        title: uiText('Export / Import projects', '导出或导入项目'),
       },
       [makeDotsSvg()]
     );
@@ -4740,7 +5034,7 @@
       {
         className: 'gxu-projects-section',
         id: 'gxu-projects-section',
-        'aria-label': 'Projects',
+        'aria-label': uiText('Projects', '项目'),
       },
       [
         h('div', { className: 'gxu-proj-header' }, [
@@ -4854,7 +5148,7 @@
       setAttrIfChanged(
         projectsAddCurrentBtn,
         'title',
-        activeProj ? `In project: ${activeProj.name} (click to move/remove)` : 'Add current conversation to a Project'
+        activeProj ? uiText(`In project: ${activeProj.name} (click to move/remove)`, `所在项目：${activeProj.name}（点击移动或移除）`) : uiText('Add current conversation to a Project', '将当前对话添加到项目')
       );
     }
 
@@ -4881,7 +5175,7 @@
     if (state.projects.length === 0) {
       const newRow = h('button', { type: 'button', className: 'gxu-proj-new-row', id: 'gxu-proj-empty-new' }, [
         makePlusSvg(15),
-        h('span', { textContent: 'New project' }),
+        h('span', { textContent: uiText('New project', '新建项目') }),
       ]);
       newRow.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -4899,7 +5193,7 @@
         {
           type: 'button',
           className: 'gxu-proj-icon-btn gxu-proj-more',
-          title: `Options for ${proj.name}`,
+          title: uiText(`Options for ${proj.name}`, `「${proj.name}」的选项`),
         },
         [makeDotsSvg()]
       );
@@ -4938,7 +5232,7 @@
 
       if (proj.items.length === 0) {
         itemsContainer.appendChild(
-          h('div', { className: 'gxu-proj-empty', textContent: 'Use ⋯ on any chat to add here' })
+          h('div', { className: 'gxu-proj-empty', textContent: uiText('Use ⋯ on any chat to add here', '通过对话旁的 ⋯ 添加到此项目') })
         );
       } else {
         for (const item of proj.items) {
@@ -4966,7 +5260,7 @@
             {
               type: 'button',
               className: 'gxu-proj-icon-btn gxu-proj-chat-remove',
-              title: `Remove from ${proj.name}`,
+              title: uiText(`Remove from ${proj.name}`, `从「${proj.name}」移除`),
             },
             [makeCloseSvg()]
           );
@@ -5051,7 +5345,7 @@
     return true;
   }
 
-  function syncNativeConversationDots(force = false) {
+  function syncNativeConversationDots() {
     const state = ensureProjectStateLoaded();
     const convToProj = new Map();
     for (const p of state.projects) {
@@ -5065,11 +5359,7 @@
       ) || []
     ).filter((a) => !projectsSectionEl?.contains?.(a));
 
-    const sig = `${convToProj.size}:${links.length}:${Array.from(convToProj.entries()).map(([k, p]) => `${k}=${p.color}`).join(',')}`;
-    if (!force && sig === lastConvDotsSig) return;
-    lastConvDotsSig = sig;
-
-    // Pure CSS ::after attributes — NEVER mutate React's <a> child nodes
+    // CSS pseudo-element indicator; leave React-owned children untouched.
     for (const a of links) {
       const convId = normalizeConversationId(a.getAttribute?.('href') || '');
       const proj = convId ? convToProj.get(convId) : null;
@@ -5104,7 +5394,7 @@
     const rawTitle = link
       ? link.innerText || link.textContent || link.getAttribute?.('aria-label') || ''
       : rowEl.innerText || rowEl.textContent || '';
-    const title = stripMaterialIconLigatures(rawTitle) || `Chat ${convId.slice(0, 6)}`;
+    const title = stripMaterialIconLigatures(rawTitle) || uiText(`Chat ${convId.slice(0, 6)}`, `对话 ${convId.slice(0, 6)}`);
     return {
       convId,
       href: buildConversationHref(convId),
@@ -5116,10 +5406,10 @@
     if (!menuEl) return false;
     const items = Array.from(menuEl.querySelectorAll?.('button, [role="menuitem"], a') || []);
     if (items.length === 0) return false;
-    const labels = items.map((el) => (el.textContent || '').trim());
+    const labels = items.map(menuItemLabel);
     const hasPinAndDelete =
-      labels.some((t) => /pin|置顶|固定/i.test(t)) &&
-      labels.some((t) => /delete|删除/i.test(t));
+      labels.some((t) => MENU_PIN_RE.test(t)) &&
+      labels.some((t) => MENU_DELETE_RE.test(t));
     if (!hasPinAndDelete) return false;
     if (menuEl.getBoundingClientRect) {
       const r = menuEl.getBoundingClientRect();
@@ -5142,6 +5432,8 @@
       itemBtn.removeAttribute?.('data-test-id');
       itemBtn.removeAttribute?.('jslog');
       itemBtn.removeAttribute?.('aria-describedby');
+      itemBtn.removeAttribute?.('aria-labelledby');
+      itemBtn.setAttribute('aria-label', labelText);
 
       const iconEl = itemBtn.querySelector?.('mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded');
       if (iconEl) {
@@ -5218,7 +5510,7 @@
       if (!convInfo) continue;
 
       const currentProj = findProjectByConversation(convInfo.convId);
-      const label = currentProj ? `Project: ${currentProj.name}` : 'Move to Project';
+      const label = currentProj ? uiText(`Project: ${currentProj.name}`, `项目：${currentProj.name}`) : uiText('Move to Project', '移至项目');
       const itemBtn = cloneMenuItemWithLabel(container, 'gxu-menu-project-item', label, 'folder');
       itemBtn.setAttribute?.('aria-haspopup', 'menu');
 
@@ -5268,7 +5560,7 @@
         sibling.addEventListener?.('mouseenter', () => scheduleProjectSubmenuClose(80));
       }
 
-      const deleteItem = existingItems.find((el) => /delete|删除/i.test((el.textContent || '').trim()));
+      const deleteItem = existingItems.find((el) => MENU_DELETE_RE.test(menuItemLabel(el)));
       if (deleteItem) {
         container.insertBefore(itemBtn, deleteItem);
       } else {
@@ -5547,6 +5839,8 @@
 
   if (typeof window.__GXU_TEST_HOOK__ === 'function') {
     window.__GXU_TEST_HOOK__({
+      getLanguagePreference,
+      setLanguagePreference,
       getAccountIndex,
       getAccountPrefix,
       buildExecuteQueryUrl,
@@ -5578,6 +5872,9 @@
       removeConversationFromProjects,
       findProjectByConversation,
       mountProjectsSection,
+      openWebDavModal,
+      openProjectsHeaderMenu,
+      syncNativeConversationDots,
       syncMenuProjectItem,
       exportProjectsJson,
       importProjectsJson,

@@ -16,9 +16,10 @@ function createMiniDOM({
   sidenavZeroRect = true,
   gearRight = 256,
   turns = [],
+  storage = new Map(),
+  consoleImpl = console,
   fetchImpl = async () => ({ ok: false, status: 500, text: async () => '' }),
 } = {}) {
-  const storage = new Map();
   const listeners = new Map();
 
   class MiniElement {
@@ -167,6 +168,11 @@ function createMiniDOM({
         ...event,
       };
       for (const fn of fns) fn(evt);
+    }
+
+    dispatchEvent(event) {
+      this.dispatch(event.type, event);
+      return true;
     }
 
     click() {
@@ -454,10 +460,13 @@ function createMiniDOM({
     getComputedStyle: (el) => ({
       display: el?._display || 'block',
       flexDirection: 'row',
-      overflowY: el?.id === 'chat-history' ? 'auto' : 'visible',
+      overflowY: el?._overflowY ?? (el?.id === 'chat-history' ? 'auto' : 'visible'),
       backgroundColor: theme === 'dark-theme' ? 'rgb(19, 19, 20)' : 'rgb(255, 255, 255)',
     }),
     MutationObserver: FakeMutationObserver,
+    Event: class Event { constructor(type) { this.type = type; } },
+    WheelEvent: class WheelEvent { constructor(type, options) { this.type = type; Object.assign(this, options); } },
+    console: consoleImpl,
     requestAnimationFrame: (fn) => setTimeout(fn, 0),
     URL,
     URLSearchParams,
@@ -478,21 +487,115 @@ function createMiniDOM({
   };
 
   vm.runInNewContext(scriptSource, context, { filename: 'gemini-companion.user.js' });
-  return { hookApi, document, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
+  return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v1.5.2 uses Gemini Companion identity, blue icon, English UI labels, matches metadata, and avoids innerHTML', () => {
+test('v1.5.3 keeps Gemini Companion identity, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+1\.5\.2/);
-  assert.match(metaSource, /@version\s+1\.5\.2/);
+  assert.match(scriptSource, /@version\s+1\.5\.3/);
+  assert.match(metaSource, /@version\s+1\.5\.3/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
-  assert.doesNotMatch(scriptSource, /Gemini 用量限额|5 小时限额|周限额|后重置/, 'UI labels must be English');
   assert.match(scriptSource, /\.gxu-avatar-quota\s+\*\s*\{[\s\S]*?pointer-events:\s*none;/);
   assert.match(scriptSource, /Usage limits/);
   assert.match(scriptSource, /5-hour limit/);
   assert.match(scriptSource, /Weekly limit/);
+});
+
+test('localizes script controls when Gemini language is Chinese', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/app/abc?hl=zh-CN' });
+  assert.equal(env.document.getElementById('gxu-avatar-quota').getAttribute('aria-label'), '查看 5 小时和每周用量上限');
+  assert.match(env.document.getElementById('gxu-mode-btn').title || env.document.getElementById('gxu-mode-btn').getAttribute('title'), /切换/);
+});
+
+test('switches mounted script UI independently of Gemini language and persists the choice', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/app/abc?hl=en' });
+  env.document.documentElement.setAttribute('lang', 'en');
+  const select = env.document.getElementById('gxu-language-select');
+  const title = env.document.querySelector('.gxu-pop-title');
+  const exportButton = env.document.getElementById('gxu-export-btn');
+  assert.equal(select.value, 'auto');
+  assert.equal(title.textContent, 'Usage limits');
+
+  select.value = 'zh';
+  select.dispatch('change');
+  assert.equal(env.document.documentElement.getAttribute('lang'), 'en');
+  assert.equal(title.textContent, '用量上限');
+  assert.equal(exportButton.getAttribute('title'), '将对话导出为 Markdown');
+  assert.equal(select.getAttribute('aria-label'), '脚本语言');
+  const reloaded = createMiniDOM({ href: env.location.href, storage: env.storage });
+  assert.equal(reloaded.document.getElementById('gxu-language-select').value, 'zh');
+  assert.equal(reloaded.document.querySelector('.gxu-pop-title').textContent, '用量上限');
+
+  env.document.documentElement.setAttribute('lang', 'zh-CN');
+  select.value = 'en';
+  select.dispatch('change');
+  assert.equal(title.textContent, 'Usage limits');
+  select.value = 'auto';
+  select.dispatch('change');
+  assert.equal(title.textContent, '用量上限');
+});
+
+
+test('localizes Replace Notebooks and the WebDAV modal, including labels after a language switch', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/app/c919fcece40da601?hl=zh-CN' });
+  env.hookApi.openProjectsHeaderMenu({ left: 100, top: 100, bottom: 120 });
+  const actions = env.document.getElementById('gxu-project-actions-menu');
+  assert.match(Array.from(actions.querySelectorAll('.gxu-fm-label'), (el) => el.textContent).join(' | '), /替换笔记本/);
+  env.hookApi.openWebDavModal();
+  const modal = env.document.getElementById('gxu-project-modal');
+  const modalLabels = () => Array.from(modal.querySelectorAll('.gxu-modal-title, .gxu-webdav-label, .gxu-webdav-check span, .gxu-modal-btn'), (el) => el.textContent).join(' | ');
+  assert.match(modalLabels(), /WebDAV 同步/);
+  assert.match(modalLabels(), /服务器地址/);
+  env.hookApi.setLanguagePreference('en');
+  assert.match(Array.from(actions.querySelectorAll('.gxu-fm-label'), (el) => el.textContent).join(' | '), /Replace Notebooks/);
+  assert.match(modalLabels(), /WebDAV Sync/);
+  assert.match(modalLabels(), /Server URL/);
+  assert.match(modalLabels(), /Save & Sync/);
+});
+
+test('localizes countdowns, attachment placeholders and compact quota labels', () => {
+  const zh = createMiniDOM({ href: 'https://gemini.google.com/u/1/app/abc?hl=zh-CN' });
+  const en = createMiniDOM({ href: 'https://gemini.google.com/u/1/app/abc?hl=en' });
+  const now = Date.UTC(2026, 0, 1);
+  const reset = now + (2 * 60 + 5) * 60000;
+  assert.match(zh.hookApi.formatResetTime(reset, now), /^2小时 5分钟后重置/);
+  assert.match(en.hookApi.formatResetTime(reset, now), /^Resets in 2h 5m/);
+  assert.match(zh.hookApi.formatResetTime(now + 25 * 3600000, now, 'weekly'), /^1天 1小时后重置/);
+  assert.match(en.hookApi.formatResetTime(now + 25 * 3600000, now, 'weekly'), /^Resets in 1d 1h/);
+  assert.equal(zh.hookApi.cleanPromptLines('').title, '[附件]');
+  assert.equal(en.hookApi.cleanPromptLines('').title, '[Attachment]');
+  assert.deepEqual(Array.from(zh.document.querySelectorAll('.gxu-quota-mini-label'), el => el.textContent), ['5小时', '7天']);
+  assert.deepEqual(Array.from(en.document.querySelectorAll('.gxu-quota-mini-label'), el => el.textContent), ['5h', '7d']);
+});
+
+test('discards an in-flight quota result when the active account changes', async () => {
+  let releaseFirst;
+  const firstResponse = new Promise((resolve) => { releaseFirst = resolve; });
+  const requests = [];
+  const response = (percentage) => ({
+    ok: true,
+    status: 200,
+    text: async () => JSON.stringify([{ data: { viewer: { rpcs: { getUsageInfo: {
+      subscriptionTier: 'TIER_ULTRA',
+      pools: [{ poolType: 'GXU_FIVE_HOURLY', percentageUsed: percentage }],
+    } } } } }]),
+  });
+  const env = createMiniDOM({ fetchImpl: async (url) => {
+    requests.push(String(url));
+    return requests.length === 1 ? firstResponse : response(0.2);
+  } });
+  const oldRequest = env.hookApi.refreshQuota({ force: true });
+  env.location.href = 'https://gemini.google.com/u/2/app/abc';
+  env.location.pathname = '/u/2/app/abc';
+  const newRequest = env.hookApi.refreshQuota({ force: true });
+  releaseFirst(response(0.9));
+  assert.equal((await oldRequest).reason, 'account_changed');
+  const result = await newRequest;
+  assert.equal(result.accountIndex, '2');
+  assert.equal(result.ok, true);
+  assert.ok(requests.some((url) => url.includes('/u/2/')));
 });
 
 test('mounts once on document.body in the avatar-to-gear gap without reparenting or hover-loop churn', async () => {
@@ -712,6 +815,13 @@ test('injects Export Markdown into top-right conversation menu without polluting
   assert.ok(injected, 'Export Markdown injected into top-right menu');
   const labels = topRightMenu.children.map((c) => c.textContent);
   assert.deepEqual(labels, ['Pin', 'Rename', 'Download PDF', 'Export to Docs', 'Export Markdown', 'Delete']);
+  env.hookApi.setLanguagePreference('zh');
+  assert.equal(topRightMenu.querySelector('#gxu-menu-export-md').textContent, '导出 Markdown');
+  assert.equal(topRightMenu.querySelector('#gxu-menu-project-item').getAttribute('aria-label'), '移至项目');
+  assert.ok(topRightMenu.children.some((item) => item.textContent === 'Download PDF'));
+  env.hookApi.setLanguagePreference('en');
+  assert.equal(topRightMenu.querySelector('#gxu-menu-export-md').textContent, 'Export Markdown');
+  assert.equal(topRightMenu.querySelector('#gxu-menu-project-item').getAttribute('aria-label'), 'Move to Project');
 });
 
 test('skips hollow agent/system user-query shells while keeping genuine attachment-only user turns', () => {
@@ -737,6 +847,7 @@ test('skips hollow agent/system user-query shells while keeping genuine attachme
   const filePreview = env.document.createElement('user-query-file-preview');
   imgTurn.appendChild(filePreview);
   env.scroller.appendChild(imgTurn);
+  assert.match(env.hookApi.buildConversationMarkdown(), /## User\n\n\[Attachment\]/);
 
   env.hookApi.syncTimeline();
 
@@ -1105,6 +1216,7 @@ test('mounts Sidebar Projects above conversations on React/Base-UI, supports CRU
     title: 'Conduit 项目阶段四修复',
   });
   assert.equal(env.hookApi.findProjectByConversation('c919fcece40da601')?.id, p1.id);
+  assert.equal(projSection.querySelector('.gxu-proj-chat-dot'), null, 'keeps upstream removal of project-chat dots');
   assert.equal(convLink.getAttribute('data-gxu-proj-dot'), 'true', 'sets CSS-only project dot attribute on native sidebar link without mutating React children');
   assert.equal(convLink.querySelector('.gxu-conv-project-dot'), null, 'never appends child DOM nodes inside React conversation link');
 
@@ -1115,6 +1227,20 @@ test('mounts Sidebar Projects above conversations on React/Base-UI, supports CRU
   });
   assert.equal(env.hookApi.findProjectByConversation('c919fcece40da601')?.id, p2.id);
 
+  // A replaced native link must receive its dot even when the link count is unchanged.
+  const replacementLink = env.document.createElement('a');
+  replacementLink.setAttribute('href', '/app/c919fcece40da601');
+  replacementLink.setAttribute('data-conversation-id', 'c_c919fcece40da601');
+  convRow.removeChild(convLink);
+  convRow.appendChild(replacementLink);
+  env.hookApi.syncNativeConversationDots();
+  assert.equal(replacementLink.getAttribute('data-gxu-proj-dot'), 'true');
+  assert.equal(replacementLink.style._props.get('--gxu-proj-color'), '#34a853');
+  assert.equal(replacementLink.children.length, 0, 'keeps React-owned link children untouched');
+  env.hookApi.updateProject(p2.id, { color: '#fbbc04' });
+  env.hookApi.syncNativeConversationDots();
+  assert.equal(replacementLink.style._props.get('--gxu-proj-color'), '#fbbc04');
+
   // Inject "Project: VPS" into sidebar conversation menu
   env.document.dispatch('pointerdown', { target: convRow });
   const sidebarMenu = env.document.createElement('div');
@@ -1124,6 +1250,7 @@ test('mounts Sidebar Projects above conversations on React/Base-UI, supports CRU
     const item = env.document.createElement('div');
     item.setAttribute('role', 'menuitem');
     item.textContent = label;
+    item.setAttribute('aria-labelledby', 'native-label');
     sidebarMenu.appendChild(item);
   }
   env.document.body.appendChild(sidebarMenu);
@@ -1132,6 +1259,8 @@ test('mounts Sidebar Projects above conversations on React/Base-UI, supports CRU
   const injected = sidebarMenu.querySelector('#gxu-menu-project-item');
   assert.ok(injected, 'Move to Project item injected into sidebar conversation menu');
   assert.match(injected.textContent, /Project: VPS/);
+  assert.equal(injected.getAttribute('aria-label'), 'Project: VPS');
+  assert.equal(injected.getAttribute('aria-labelledby'), null);
   assert.ok(injected.querySelector('.gxu-submenu-arrow'), 'renders right submenu arrow indicator');
 
   // Hovering injected item opens cascading submenu directly next to the parent menu
@@ -1147,4 +1276,264 @@ test('mounts Sidebar Projects above conversations on React/Base-UI, supports CRU
   assert.equal(env.hookApi.findProjectByConversation('c919fcece40da601'), null);
   assert.equal(env.hookApi.importProjectsJson(exported), true);
   assert.equal(env.hookApi.findProjectByConversation('c919fcece40da601')?.name, 'VPS');
+});
+
+function setExportTurns(env, numbers, repeated = false) {
+  const nodes = numbers.map((number) => {
+    const turn = env.document.createElement('user-query');
+    turn.id = `message-${number}`;
+    const line = env.document.createElement('p');
+    line.className = 'query-text-line';
+    line.textContent = repeated && (number === 7 || number === 8) ? 'Repeated prompt' : `Turn ${number}`;
+    turn.appendChild(line);
+    return turn;
+  });
+  env.scroller.replaceChildren(...nodes);
+}
+
+function exportedUserTexts(markdown) {
+  return [...markdown.matchAll(/## User\n\n([^\n]+)/g)].map((match) => match[1]);
+}
+
+test('exports asynchronously loaded history in order and restores scroll position', async () => {
+  const env = createMiniDOM();
+  const scroller = env.scroller;
+  scroller.clientHeight = 400;
+  scroller.scrollHeight = 900;
+  scroller.scrollTop = 200;
+  let first = 12;
+  let pending = false;
+  const render = () => setExportTurns(env, Array.from({ length: 21 - first }, (_, i) => first + i));
+  render();
+  scroller.addEventListener('scroll', () => {
+    if (scroller.scrollTop !== 0 || first === 1 || pending) return;
+    pending = true;
+    setTimeout(() => {
+      first = first === 12 ? 6 : 1;
+      scroller.scrollHeight = (21 - first) * 100;
+      scroller.scrollTop = 100;
+      render();
+      pending = false;
+    }, 3);
+  });
+  const result = await env.hookApi.exportConversationMarkdown({ interval: 5, idlePolls: 2, timeout: 5000 });
+  assert.ok(result);
+  assert.deepEqual(exportedUserTexts(result.markdown), Array.from({ length: 20 }, (_, i) => `Turn ${i + 1}`));
+  assert.equal(scroller.scrollTop, 200);
+});
+
+test('exports a retained 96,584px chat with a fractional bottom and small height jitter without a sweep', async () => {
+  const env = createMiniDOM();
+  const scroller = env.scroller;
+  scroller.clientHeight = 927;
+  scroller.scrollTop = 95656.796875;
+  let reads = 0;
+  Object.defineProperty(scroller, 'scrollHeight', { get: () => 96584 + (reads++ % 2) });
+  setExportTurns(env, [39, 40, 41]);
+  const scrolls = [];
+  scroller.addEventListener('scroll', () => {
+    scrolls.push(scroller.scrollTop);
+    if (scroller.scrollTop === 0 && scroller.children.length < 41) {
+      setExportTurns(env, Array.from({ length: 41 }, (_, index) => index + 1));
+      scroller.children[0].firstChild.textContent = 'Turn 1 (hydrating)';
+    }
+    if (scroller.scrollTop > 95000) {
+      scroller.scrollTop = 95656.796875;
+      scroller.children[0].firstChild.textContent = 'Turn 1';
+    }
+  });
+  const result = await env.hookApi.exportConversationMarkdown({ interval: 3, idlePolls: 2, timeout: 3000 });
+  assert.ok(result);
+  assert.deepEqual(exportedUserTexts(result.markdown), Array.from({ length: 41 }, (_, index) => 'Turn ' + (index + 1)));
+  assert.ok(scrolls.length < 20, 'only top probes, one bottom jump and restoration');
+  assert.equal(scroller.scrollTop, 95656.796875);
+});
+
+test('renews the inactivity timer while older messages arrive and bounds layout-only churn', async () => {
+  const errors = [];
+  const env = createMiniDOM({ consoleImpl: { ...console, error: (...args) => errors.push(args.at(-1)?.message) } });
+  const scroller = env.scroller;
+  scroller.clientHeight = 400;
+  scroller.scrollHeight = 900;
+  scroller.scrollTop = 200;
+  setExportTurns(env, [4]);
+  const spinner = env.document.createElement('mat-spinner');
+  const loaded = [];
+  scroller.addEventListener('scroll', () => {
+    if (scroller.scrollTop !== 0 || loaded.length) return;
+    loaded.push(4);
+    scroller.parentElement.appendChild(spinner);
+    for (const [delay, first] of [[50, 3], [100, 2], [150, 1]]) {
+      setTimeout(() => {
+        loaded.push(first);
+        setExportTurns(env, Array.from({ length: 5 - first }, (_, index) => first + index));
+        if (first === 1) spinner.remove();
+      }, delay);
+    }
+  });
+  const result = await env.hookApi.exportConversationMarkdown({ interval: 3, idlePolls: 1, timeout: 125 });
+  assert.ok(result, 'message arrival extends the original 125 ms deadline');
+  assert.deepEqual(exportedUserTexts(result.markdown), ['Turn 1', 'Turn 2', 'Turn 3', 'Turn 4']);
+  assert.equal(scroller.scrollTop, 200);
+
+  let reads = 0;
+  Object.defineProperty(scroller, 'scrollHeight', { get: () => 900 + (reads++ % 2) * 6 });
+  let guard;
+  try {
+    const result = await Promise.race([
+      env.hookApi.exportConversationMarkdown({ interval: 3, idlePolls: 1, timeout: 90 }),
+      new Promise((_, reject) => { guard = setTimeout(() => reject(new Error('Layout jitter kept export alive')), 500); }),
+    ]);
+    assert.equal(result, null);
+    assert.deepEqual(errors, ['Conversation loading timed out']);
+    assert.equal(scroller.scrollTop, 200);
+  } finally {
+    clearTimeout(guard);
+    Object.defineProperty(scroller, 'scrollHeight', { value: 900 });
+  }
+});
+
+test('exports recycled virtual windows including repeated messages and restores bottom', async () => {
+  const env = createMiniDOM();
+  const scroller = env.scroller;
+  scroller.clientHeight = 400;
+  scroller.scrollHeight = 2000;
+  scroller.scrollTop = 1600;
+  const render = () => {
+    const start = Math.min(16, Math.floor(scroller.scrollTop / 100) + 1);
+    setExportTurns(env, Array.from({ length: 5 }, (_, i) => start + i), true);
+  };
+  render();
+  scroller.addEventListener('scroll', () => setTimeout(render, 2));
+  const result = await env.hookApi.exportConversationMarkdown({ interval: 5, idlePolls: 2, timeout: 5000 });
+  assert.ok(result);
+  const expected = Array.from({ length: 20 }, (_, i) => i === 6 || i === 7 ? 'Repeated prompt' : `Turn ${i + 1}`);
+  assert.deepEqual(exportedUserTexts(result.markdown), expected);
+  assert.equal(scroller.scrollTop, 1600);
+});
+
+test('rejects overlapping export requests and reports missing window overlap', async () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/app/abc?hl=zh-CN' });
+  const scroller = env.scroller;
+  scroller.clientHeight = 400;
+  scroller.scrollHeight = 800;
+  scroller.scrollTop = 200;
+  setExportTurns(env, [5, 6]);
+  scroller.addEventListener('scroll', () => {
+    if (scroller.scrollTop === 0) setExportTurns(env, [1, 2]);
+    else setExportTurns(env, [5, 6]);
+  });
+  const first = env.hookApi.exportConversationMarkdown({ interval: 2, idlePolls: 1, timeout: 2000 });
+  assert.equal(await env.hookApi.exportConversationMarkdown({ interval: 2, idlePolls: 1 }), null);
+  assert.equal(await first, null);
+  assert.equal(scroller.scrollTop, 200);
+  assert.ok(env.document.body.children.some((element) => element.textContent === '无法加载完整对话，请重试。'));
+});
+
+test('falls back to visible messages without a scroller and reads ancestor turn IDs', async () => {
+  const env = createMiniDOM();
+  env.scroller.className = '';
+  env.scroller.id = '';
+  const wrapper = env.document.createElement('div');
+  wrapper.setAttribute('data-turn-id', 'turn-ancestor-1');
+  const turn = env.document.createElement('user-query');
+  const line = env.document.createElement('p');
+  line.className = 'query-text-line';
+  line.textContent = 'Short chat prompt';
+  turn.appendChild(line);
+  wrapper.appendChild(turn);
+  env.scroller.replaceChildren(wrapper);
+
+  const collected = env.hookApi.collectConversationMessages();
+  assert.equal(collected.length, 1);
+  assert.equal(collected[0].id, 'turn-ancestor-1');
+
+  const result = await env.hookApi.exportConversationMarkdown({ interval: 2, idlePolls: 1 });
+  assert.ok(result);
+  assert.deepEqual(exportedUserTexts(result.markdown), ['Short chat prompt']);
+});
+
+
+test('selects the inner scrollable conversation instead of its non-scrollable wrapper', async () => {
+  const env = createMiniDOM();
+  const inner = env.document.createElement('infinite-scroller');
+  inner.className = 'chat-history';
+  inner._overflowY = 'auto';
+  inner.clientHeight = 400;
+  inner.scrollHeight = 900;
+  inner.scrollTop = 200;
+  env.scroller._overflowY = 'hidden';
+  env.scroller.clientHeight = 400;
+  env.scroller.scrollHeight = 400;
+  env.scroller.appendChild(inner);
+  // Populate the inner element directly so the outer wrapper remains intact.
+  const populate = (first) => {
+    const nodes = Array.from({ length: 21 - first }, (_, i) => {
+      const turn = env.document.createElement('user-query');
+      turn.id = 'inner-' + (first + i);
+      const line = env.document.createElement('p');
+      line.className = 'query-text-line';
+      line.textContent = 'Turn ' + (first + i);
+      turn.appendChild(line);
+      return turn;
+    });
+    inner.replaceChildren(...nodes);
+  };
+  populate(12);
+  let loaded = false;
+  inner.addEventListener('scroll', () => {
+    if (inner.scrollTop !== 0 || loaded) return;
+    loaded = true;
+    setTimeout(() => { populate(1); inner.scrollHeight = 2000; }, 3);
+  });
+  const result = await env.hookApi.exportConversationMarkdown({ interval: 5, idlePolls: 2, timeout: 5000 });
+  assert.ok(result);
+  assert.deepEqual(exportedUserTexts(result.markdown), Array.from({ length: 20 }, (_, i) => 'Turn ' + (i + 1)));
+  assert.equal(inner.scrollTop, 200);
+});
+
+test('nudges and wheels at the top and waits for a sibling loading indicator', async () => {
+  const env = createMiniDOM();
+  const scroller = env.scroller;
+  scroller.clientHeight = 400;
+  scroller.scrollHeight = 900;
+  scroller.scrollTop = 0;
+  setExportTurns(env, [6, 7, 8, 9, 10]);
+  const spinner = env.document.createElement('mat-spinner');
+  let nudged = false;
+  let triggered = false;
+  let sawWheel = false;
+  let spinnerRemoved = false;
+  scroller.addEventListener('scroll', () => {
+    if (scroller.scrollTop > 0) nudged = true;
+    if (scroller.scrollTop !== 0 || !nudged || triggered) return;
+    triggered = true;
+    scroller.parentElement.appendChild(spinner);
+    setTimeout(() => {
+      setExportTurns(env, Array.from({ length: 10 }, (_, i) => i + 1));
+      scroller.scrollHeight = 1200;
+      spinner.remove();
+      spinnerRemoved = true;
+    }, 60);
+  });
+  scroller.addEventListener('wheel', (event) => { if (event.deltaY === -600) sawWheel = true; });
+  const result = await env.hookApi.exportConversationMarkdown({ interval: 5, idlePolls: 2, timeout: 5000 });
+  assert.ok(result);
+  assert.ok(nudged && sawWheel && spinnerRemoved);
+  assert.deepEqual(exportedUserTexts(result.markdown), Array.from({ length: 10 }, (_, i) => 'Turn ' + (i + 1)));
+  assert.equal(scroller.scrollTop, 0);
+});
+
+test('exports repeated ID-less messages from a complete non-virtualized DOM', async () => {
+  const env = createMiniDOM();
+  const scroller = env.scroller;
+  scroller.clientHeight = 400;
+  scroller.scrollHeight = 1000;
+  scroller.scrollTop = 100;
+  setExportTurns(env, [1, 2, 3, 4, 5, 6, 7, 8], true);
+  for (const turn of scroller.children) turn.id = '';
+  const result = await env.hookApi.exportConversationMarkdown({ interval: 5, idlePolls: 2, timeout: 5000 });
+  assert.ok(result);
+  assert.deepEqual(exportedUserTexts(result.markdown), ['Turn 1', 'Turn 2', 'Turn 3', 'Turn 4', 'Turn 5', 'Turn 6', 'Repeated prompt', 'Repeated prompt']);
+  assert.equal(scroller.scrollTop, 100);
 });
