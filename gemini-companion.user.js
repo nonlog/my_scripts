@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      1.6.1
-// @description  Gemini Web companion: 5h/weekly usage quotas, sidebar Projects (32 Google-style vector icons, new-chat-in-project, active project highlight, Replace Notebooks & WebDAV sync), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
+// @version      1.7.0
+// @description  Gemini Web companion: 5h/weekly usage quotas, sidebar Projects (36 native Google Luminous Symbols icons, sidenav-island-host support, new-chat-in-project, active project highlight, Replace Notebooks & WebDAV sync), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
 // @supportURL   https://github.com/nonlog/my_scripts/issues
@@ -1068,10 +1068,29 @@
         display: flex;
         flex-direction: column;
         width: 100%;
-        padding: 10px 8px 6px;
+        padding: 8px 8px 4px;
         box-sizing: border-box;
-        font-family: var(--gxu-font);
+        font-family: "Google Sans Flex", "Google Sans Text", "Google Sans", var(--gxu-font);
         color: var(--gxu-text-primary);
+      }
+
+      .gxu-lumi-sym {
+        font-family: "Luminous Symbols", "Google Symbols", "Material Symbols Outlined", "Material Symbols Rounded", sans-serif;
+        font-weight: normal;
+        font-style: normal;
+        line-height: 1;
+        letter-spacing: normal;
+        text-transform: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        white-space: nowrap;
+        word-wrap: normal;
+        direction: ltr;
+        font-variation-settings: "FILL" 0, "GRAD" 0, "ROND" 100, "opsz" 20, "wght" 320;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+        flex: 0 0 auto;
       }
 
       .gxu-projects-section[data-hidden="true"] {
@@ -1082,8 +1101,8 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        height: 28px;
-        padding: 0 8px 0 10px;
+        height: 32px;
+        padding: 0 6px 0 10px;
         margin-bottom: 2px;
         user-select: none;
       }
@@ -1093,15 +1112,15 @@
         border: none;
         background: transparent;
         color: var(--gxu-text-secondary);
-        font-family: var(--gxu-font);
-        font-size: 12px;
+        font-family: inherit;
+        font-size: 13px;
         font-weight: 500;
-        padding: 2px 4px 2px 0;
+        padding: 2px 6px 2px 0;
         cursor: pointer;
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        border-radius: 6px;
+        border-radius: 8px;
         transition: color 120ms ease;
       }
 
@@ -1197,7 +1216,7 @@
       .gxu-proj-row {
         display: flex;
         align-items: center;
-        height: 34px;
+        height: 32px;
         padding: 0 6px 0 10px;
         border-radius: 9999px;
         cursor: pointer;
@@ -1229,12 +1248,14 @@
         min-width: 0;
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 10px;
         height: 100%;
       }
 
       .gxu-proj-folder-icon {
         flex: 0 0 auto;
+        width: 20px;
+        height: 20px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -1243,8 +1264,8 @@
       .gxu-proj-name {
         flex: 1 1 auto;
         min-width: 0;
-        font-size: 13px;
-        font-weight: 500;
+        font-size: 14px;
+        font-weight: 400;
         color: var(--gxu-text-primary);
         white-space: nowrap;
         overflow: hidden;
@@ -1618,8 +1639,8 @@
 
       .gxu-modal-icons {
         display: grid;
-        grid-template-columns: repeat(8, 1fr);
-        gap: 6px;
+        grid-template-columns: repeat(9, 1fr);
+        gap: 5px;
       }
 
       .gxu-icon-swatch {
@@ -3539,7 +3560,7 @@
   function stripMaterialIconLigatures(raw) {
     return String(raw || '')
       .replace(
-        /\b(?:keyboard_arrow_(?:down|up|right|left)|expand_(?:more|less)|arrow_drop_(?:down|up)|unfold_more|check_small|check_circle|progress_activity|pause_circle|more_vert|more_horiz|computer|schedule|error)\b/gi,
+        /\b(?:keyboard_arrow_(?:down|up|right|left)|expand_(?:more|less)|arrow_drop_(?:down|up)|unfold_more|check_small|check_circle|progress_activity|pause_circle|more_vert|more_horiz|computer|schedule|error|gemini_chat|side_nav|add_2|notebook|features|image_create|settings_alt)\b/gi,
         ' '
       )
       .replace(/(?:keyboard_arrow_(?:down|up|right|left)|expand_(?:more|less)|arrow_drop_(?:down|up))/gi, ' ')
@@ -4039,41 +4060,44 @@
     '#8e918f', // Neutral Slate
   ];
 
-  // 32 Built-in Google Material Symbols Rounded style vector icons (24x24, 1.75px rounded strokes)
-  // androidIconId maps strictly to clean outlined native Gemini SideNav icons (never filled black icons)
+  // 36 Authentic Google Luminous Symbols / Google Symbols icons (shared 1:1 with Android Gemini Companion v0.5.0)
   const PROJECT_ICONS = [
-    { key: 'folder', label: 'Folder', androidIconId: 1, paths: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'] },
-    { key: 'sparkle', label: 'Gemini / AI', androidIconId: 19, paths: ['M12 3c.7 4.2 2.8 6.3 7 7-4.2.7-6.3 2.8-7 7-.7-4.2-2.8-6.3-7-7 4.2-.7 6.3-2.8 7-7z'] },
-    { key: 'code', label: 'Code', androidIconId: 12, paths: ['M8 9l-4 3 4 3', 'M16 9l4 3-4 3', 'M13.5 6l-3 12'] },
-    { key: 'terminal', label: 'Terminal', androidIconId: 12, paths: ['M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M8 10l2.5 2L8 14', 'M12.5 14H16'] },
-    { key: 'desktop', label: 'Windows / PC', androidIconId: 1, paths: ['M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M8 20h8', 'M12 17v3'] },
-    { key: 'laptop', label: 'Laptop', androidIconId: 1, paths: ['M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10H4z', 'M2 19h20'] },
-    { key: 'server', label: 'VPS / Server', androidIconId: 12, paths: ['M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M4 15a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M8 7.5h.01', 'M8 16.5h.01'] },
-    { key: 'cloud', label: 'Cloud', androidIconId: 1, paths: ['M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.7 3.8 3.8 0 0 0 7 18z'] },
-    { key: 'bolt', label: 'API / Fast', androidIconId: 14, paths: ['M13 3L5.5 13H12l-1 8 7.5-10H12z'] },
-    { key: 'cpu', label: 'Chip / AI Studio', androidIconId: 14, paths: ['M7 7h10v10H7z', 'M10 10h4v4h-4z', 'M9 4v3', 'M15 4v3', 'M9 17v3', 'M15 17v3', 'M4 9h3', 'M4 15h3', 'M17 9h3', 'M17 15h3'] },
-    { key: 'database', label: 'Database', androidIconId: 12, paths: ['M5 7c0 1.7 3.1 3 7 3s7-1.3 7-3-3.1-3-7-3-7 1.3-7 3z', 'M5 7v10c0 1.7 3.1 3 7 3s7-1.3 7-3V7', 'M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3'] },
-    { key: 'bug', label: 'Debug', androidIconId: 12, paths: ['M9 9a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z', 'M9 6l-1.5-2', 'M15 6l1.5-2', 'M5 11h4', 'M15 11h4', 'M5 15h4', 'M15 15h4'] },
-    { key: 'wrench', label: 'Tools', androidIconId: 12, paths: ['M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.5-2.5z'] },
-    { key: 'science', label: 'Research', androidIconId: 14, paths: ['M9 3h6', 'M10 3v5.5L5.2 17.4A2 2 0 0 0 7 20h10a2 2 0 0 0 1.8-2.6L14 8.5V3', 'M8.5 14h7'] },
-    { key: 'work', label: 'Work', androidIconId: 1, paths: ['M3 9a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'] },
-    { key: 'payments', label: 'Finance', androidIconId: 6, paths: ['M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M3 10h18', 'M7 15h3'] },
-    { key: 'star', label: 'Starred', androidIconId: 19, paths: ['M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z'] },
-    { key: 'book', label: 'Docs', androidIconId: 14, paths: ['M5 5a2 2 0 0 1 2-2h12v16H7a2 2 0 0 0-2 2z', 'M5 19a2 2 0 0 1 2-2h12', 'M9 7h6'] },
-    { key: 'note', label: 'Notes', androidIconId: 1, paths: ['M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M14 20v-5h5'] },
-    { key: 'lightbulb', label: 'Ideas', androidIconId: 14, paths: ['M9 18h6', 'M10 21h4', 'M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.1 1.4 1.3 2.4h5c.2-1 .6-1.8 1.3-2.4A6 6 0 0 0 12 3z'] },
-    { key: 'rocket', label: 'Launch', androidIconId: 19, paths: ['M5 14c-1.5 1.5-1.5 4.5-1.5 4.5S6.5 18.5 8 17', 'M14 4c3 0 6 1 6 1s1 3 1 6c0 4-3.5 7.5-7 9l-5-5c1.5-3.5 5-7 9-7z', 'M14.5 9.5h.01'] },
-    { key: 'shield', label: 'Security', androidIconId: 1, paths: ['M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z'] },
-    { key: 'key', label: 'Auth / Key', androidIconId: 1, paths: ['M8 15a4 4 0 1 1 2.8-6.8L20 8v3h-2v2h-2v2h-4.2A4 4 0 0 1 8 15z'] },
-    { key: 'globe', label: 'Web / Network', androidIconId: 1, paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M3.6 9h16.8', 'M3.6 15h16.8', 'M12 3a13 13 0 0 1 0 18', 'M12 3a13 13 0 0 0 0 18'] },
-    { key: 'chat', label: 'Chat', androidIconId: 1, paths: ['M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 3z'] },
-    { key: 'search', label: 'Search', androidIconId: 14, paths: ['M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12z', 'M20 20l-4.2-4.2'] },
-    { key: 'palette', label: 'Design', androidIconId: 19, paths: ['M12 3a9 9 0 0 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h6a3 3 0 0 0 3-3 6 6 0 0 0-9-6z', 'M7.5 11.5h.01', 'M9.5 7.5h.01', 'M14.5 7.5h.01'] },
-    { key: 'image', label: 'Images', androidIconId: 1, paths: ['M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M4 16l4.5-4.5 3.5 3.5 2.5-2.5L20 18', 'M9 9h.01'] },
-    { key: 'music', label: 'Audio / Music', androidIconId: 19, paths: ['M9 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z', 'M20 15a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z', 'M9 17V6l11-2v11'] },
-    { key: 'video', label: 'Video', androidIconId: 1, paths: ['M3 7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M17 10l4-2.5v9L17 14z'] },
-    { key: 'home', label: 'Personal', androidIconId: 1, paths: ['M3 10.5L12 3l9 7.5', 'M5 9.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5'] },
-    { key: 'flag', label: 'Priority', androidIconId: 19, paths: ['M5 21V4', 'M5 5h11l-2 4 2 4H5'] },
+    { key: 'folder', label: 'Folder', sym: 'folder', androidIconId: 1, paths: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'] },
+    { key: 'sparkle', label: 'Gemini', sym: 'auto_awesome', androidIconId: 19, paths: ['M12 3c.7 4.2 2.8 6.3 7 7-4.2.7-6.3 2.8-7 7-.7-4.2-2.8-6.3-7-7 4.2-.7 6.3-2.8 7-7z'] },
+    { key: 'code', label: 'Code', sym: 'code', androidIconId: 12, paths: ['M8 9l-4 3 4 3', 'M16 9l4 3-4 3', 'M13.5 6l-3 12'] },
+    { key: 'terminal', label: 'Terminal', sym: 'terminal', androidIconId: 12, paths: ['M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M8 10l2.5 2L8 14', 'M12.5 14H16'] },
+    { key: 'desktop', label: 'Desktop', sym: 'desktop_windows', androidIconId: 1, paths: ['M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M8 20h8', 'M12 17v3'] },
+    { key: 'laptop', label: 'Laptop', sym: 'computer', androidIconId: 1, paths: ['M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10H4z', 'M2 19h20'] },
+    { key: 'server', label: 'Server', sym: 'dns', androidIconId: 12, paths: ['M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M4 15a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z'] },
+    { key: 'cloud', label: 'Cloud', sym: 'cloud', androidIconId: 1, paths: ['M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.7 3.8 3.8 0 0 0 7 18z'] },
+    { key: 'bolt', label: 'Bolt / API', sym: 'bolt', androidIconId: 14, paths: ['M13 3L5.5 13H12l-1 8 7.5-10H12z'] },
+    { key: 'cpu', label: 'Network / AI', sym: 'hub', androidIconId: 14, paths: ['M7 7h10v10H7z', 'M10 10h4v4h-4z'] },
+    { key: 'database', label: 'Database', sym: 'database', androidIconId: 12, paths: ['M5 7c0 1.7 3.1 3 7 3s7-1.3 7-3-3.1-3-7-3-7 1.3-7 3z', 'M5 7v10c0 1.7 3.1 3 7 3s7-1.3 7-3V7'] },
+    { key: 'bug', label: 'Debug', sym: 'bug_report', androidIconId: 12, paths: ['M9 9a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z', 'M5 11h4', 'M15 11h4'] },
+    { key: 'wrench', label: 'Tools', sym: 'build', androidIconId: 12, paths: ['M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.5-2.5z'] },
+    { key: 'science', label: 'Science', sym: 'science', androidIconId: 14, paths: ['M9 3h6', 'M10 3v5.5L5.2 17.4A2 2 0 0 0 7 20h10a2 2 0 0 0 1.8-2.6L14 8.5V3'] },
+    { key: 'research', label: 'Research', sym: 'travel_explore', androidIconId: 14, paths: ['M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12z', 'M20 20l-4.2-4.2'] },
+    { key: 'work', label: 'Work', sym: 'work', androidIconId: 4, paths: ['M3 9a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'] },
+    { key: 'payments', label: 'Finance', sym: 'payments', androidIconId: 6, paths: ['M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M3 10h18'] },
+    { key: 'star', label: 'Star', sym: 'star', androidIconId: 19, paths: ['M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z'] },
+    { key: 'book', label: 'Book', sym: 'menu_book', androidIconId: 3, paths: ['M5 5a2 2 0 0 1 2-2h12v16H7a2 2 0 0 0-2 2z'] },
+    { key: 'note', label: 'Notes', sym: 'edit_note', androidIconId: 13, paths: ['M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z'] },
+    { key: 'lightbulb', label: 'Ideas', sym: 'lightbulb', androidIconId: 14, paths: ['M9 18h6', 'M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.1 1.4 1.3 2.4h5c.2-1 .6-1.8 1.3-2.4A6 6 0 0 0 12 3z'] },
+    { key: 'rocket', label: 'Travel', sym: 'flight', androidIconId: 7, paths: ['M14 4c3 0 6 1 6 1s1 3 1 6c0 4-3.5 7.5-7 9l-5-5c1.5-3.5 5-7 9-7z'] },
+    { key: 'shield', label: 'Security', sym: 'shield', androidIconId: 1, paths: ['M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z'] },
+    { key: 'key', label: 'Lock / Key', sym: 'key', androidIconId: 1, paths: ['M8 15a4 4 0 1 1 2.8-6.8L20 8v3h-2v2h-2v2h-4.2A4 4 0 0 1 8 15z'] },
+    { key: 'globe', label: 'Web', sym: 'public', androidIconId: 1, paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M3.6 9h16.8', 'M3.6 15h16.8'] },
+    { key: 'chat', label: 'Chat', sym: 'chat_bubble', androidIconId: 1, paths: ['M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 3z'] },
+    { key: 'search', label: 'Search', sym: 'search', androidIconId: 14, paths: ['M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12z', 'M20 20l-4.2-4.2'] },
+    { key: 'palette', label: 'Creative', sym: 'palette', androidIconId: 11, paths: ['M12 3a9 9 0 0 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h6a3 3 0 0 0 3-3 6 6 0 0 0-9-6z'] },
+    { key: 'image', label: 'Image', sym: 'image', androidIconId: 1, paths: ['M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z'] },
+    { key: 'music', label: 'Music', sym: 'music_note', androidIconId: 16, paths: ['M9 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z', 'M9 17V6l11-2v11'] },
+    { key: 'video', label: 'Video', sym: 'videocam', androidIconId: 1, paths: ['M3 7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M17 10l4-2.5v9L17 14z'] },
+    { key: 'home', label: 'Home', sym: 'home', androidIconId: 8, paths: ['M3 10.5L12 3l9 7.5', 'M5 9.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5'] },
+    { key: 'flag', label: 'Flag', sym: 'flag', androidIconId: 19, paths: ['M5 21V4', 'M5 5h11l-2 4 2 4H5'] },
+    { key: 'calendar', label: 'Calendar', sym: 'calendar_month', androidIconId: 15, paths: ['M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M8 3v4', 'M16 3v4', 'M4 11h16'] },
+    { key: 'shopping', label: 'Shopping', sym: 'storefront', androidIconId: 10, paths: ['M5 7h14l-1.5 12h-11z', 'M9 7a3 3 0 0 1 6 0'] },
+    { key: 'fitness', label: 'Fitness', sym: 'fitness_center', androidIconId: 2, paths: ['M6 8v8', 'M18 8v8', 'M3 10v4', 'M21 10v4', 'M6 12h12'] },
   ];
 
   const PROJECT_ICON_MAP = new Map(PROJECT_ICONS.map((ic) => [ic.key, ic]));
@@ -4538,8 +4562,40 @@
     input.click?.();
   }
 
-  function makeProjectIconSvg(iconKey, color, size = 16) {
+  function hasGoogleSymbolFont() {
+    try {
+      if (typeof document.fonts?.check === 'function') {
+        if (
+          document.fonts.check('16px "Luminous Symbols"') ||
+          document.fonts.check('16px "Google Symbols"') ||
+          document.fonts.check('16px "Material Symbols Outlined"') ||
+          document.fonts.check('16px "Material Symbols Rounded"')
+        ) {
+          return true;
+        }
+      }
+      return Boolean(document.querySelector?.('sidenav-island-host, .google-symbols, .luminous-symbols, mat-icon'));
+    } catch {
+      return false;
+    }
+  }
+
+  function makeLumiGlyph(ligature, size = 18, color = '') {
+    const styleParts = [`font-size:${size}px`, `width:${size}px`, `height:${size}px`];
+    if (color && color !== 'currentColor') styleParts.push(`color:${color}`);
+    return h('span', {
+      className: 'gxu-lumi-sym',
+      'aria-hidden': 'true',
+      style: styleParts.join(';'),
+      textContent: ligature,
+    });
+  }
+
+  function makeProjectIconSvg(iconKey, color, size = 18) {
     const def = PROJECT_ICON_MAP.get(resolveProjectIconKey(iconKey)) || PROJECT_ICONS[0];
+    if (def.sym && hasGoogleSymbolFont()) {
+      return makeLumiGlyph(def.sym, size, color);
+    }
     return svg(
       'svg',
       {
@@ -4548,7 +4604,7 @@
         height: String(size),
         fill: 'none',
         stroke: color || 'currentColor',
-        'stroke-width': '1.85',
+        'stroke-width': '1.8',
         'stroke-linecap': 'round',
         'stroke-linejoin': 'round',
       },
@@ -4557,11 +4613,14 @@
   }
 
   function makeFolderSvg(color, iconKey = 'folder') {
-    return makeProjectIconSvg(iconKey, color, 16);
+    return makeProjectIconSvg(iconKey, color, 18);
   }
 
-  // Matches Gemini Web's native New Chat icon (edit_square / rounded container + diagonal pencil)
-  function makeNewChatSvg(size = 14) {
+  // Matches Gemini Web's exact native New Chat icon ("gemini_chat" in Luminous Symbols, or fallback SVG)
+  function makeNewChatSvg(size = 16) {
+    if (hasGoogleSymbolFont()) {
+      return makeLumiGlyph('gemini_chat', size, 'currentColor');
+    }
     return svg(
       'svg',
       {
@@ -4622,7 +4681,7 @@
     setPendingNewChatProject(projectId);
     const nativeNewChat =
       document.querySelector?.(
-        'aside[data-test-id="side-nav"] a[href$="/app"], [data-test-id="new-chat-button"], a[aria-label*="New chat" i], button[aria-label*="New chat" i], a[aria-label*="新对话"], button[aria-label*="新对话"]'
+        'aside[data-test-id="side-nav"] a[href$="/app"], sidenav-island-host a[href$="/app"], bard-sidenav a[href$="/app"], [data-test-id="new-chat-button"], a[aria-label*="New chat" i], button[aria-label*="New chat" i], a[aria-label*="新对话"], button[aria-label*="新对话"]'
       ) || null;
     if (nativeNewChat && typeof nativeNewChat.click === 'function') {
       nativeNewChat.click();
@@ -4720,7 +4779,7 @@
     if (!id) return null;
     const links = Array.from(
       document.querySelectorAll?.(
-        'aside[data-test-id="side-nav"] a[href*="/app/"], bard-sidenav a[href*="/app/"], side-navigation-v2 a[href*="/app/"], conversations-list a[href*="/app/"]'
+        'aside[data-test-id="side-nav"] a[href*="/app/"], sidenav-island-host a[href*="/app/"], bard-sidenav a[href*="/app/"], side-navigation-v2 a[href*="/app/"], conversations-list a[href*="/app/"]'
       ) || []
     );
     return (
@@ -5368,32 +5427,54 @@
   }
 
   function findProjectsMountAnchor() {
-    // 1. React / Base-UI Island: insert right before the "All" conversations section wrapper inside <nav>
-    const reactSideNav = document.querySelector?.('aside[data-test-id="side-nav"]');
+    // 1. React / Base-UI Island (`aside[data-test-id="side-nav"]` OR `sidenav-island-host` inside `<bard-sidenav>`)
+    const reactSideNav = document.querySelector?.(
+      'aside[data-test-id="side-nav"], sidenav-island-host, .sidenav-island-root'
+    );
     if (reactSideNav) {
       const navRect = reactSideNav.getBoundingClientRect?.();
-      const collapsed = navRect && navRect.width > 0 && navRect.width < 170;
-      const firstConv = reactSideNav.querySelector?.('[data-test-id="conversation"]');
+      const collapsed = Boolean(navRect && navRect.width > 0 && navRect.width < 170);
+
+      const nbSec = findNotebooksSectionElement();
+      const firstConv = reactSideNav.querySelector?.('[data-test-id="conversation"], section a[href*="/app/"]');
       const convSection = firstConv?.closest?.('section');
-      if (convSection && convSection.parentElement) {
-        // Walk up one wrapper div if the section is wrapped inside a single-child container inside the scroll list
-        let target = convSection;
-        if (
-          target.parentElement &&
-          target.parentElement.children?.length === 1 &&
-          target.parentElement.parentElement &&
-          target.parentElement.parentElement.tagName?.toLowerCase() !== 'nav'
-        ) {
-          target = target.parentElement;
+      const anchorSec = (isReplaceNotebooksEnabled() && nbSec) ? nbSec : (convSection || nbSec);
+
+      if (anchorSec && anchorSec.parentElement) {
+        // Walk up single-child wrapper divs until we reach a multi-child container (stopping before <nav> or sideNav root)
+        let target = anchorSec;
+        for (let depth = 0; depth < 4; depth++) {
+          const p = target.parentElement;
+          if (!p || p === reactSideNav || p.tagName?.toLowerCase() === 'nav') break;
+          if (p.children && p.children.length === 1 && p.parentElement && p.parentElement.tagName?.toLowerCase() !== 'nav') {
+            target = p;
+          } else {
+            break;
+          }
         }
         if (target.parentElement) {
           return { parent: target.parentElement, before: target, collapsed };
         }
       }
-      const sections = Array.from(reactSideNav.querySelectorAll?.('nav section') || []);
+
+      const sections = Array.from(reactSideNav.querySelectorAll?.('section') || []).filter(
+        (s) => s !== projectsSectionEl && !projectsSectionEl?.contains?.(s)
+      );
       const lastSection = sections[sections.length - 1];
       if (lastSection && lastSection.parentElement) {
-        return { parent: lastSection.parentElement, before: lastSection, collapsed };
+        let target = lastSection;
+        for (let depth = 0; depth < 4; depth++) {
+          const p = target.parentElement;
+          if (!p || p === reactSideNav || p.tagName?.toLowerCase() === 'nav') break;
+          if (p.children && p.children.length === 1 && p.parentElement && p.parentElement.tagName?.toLowerCase() !== 'nav') {
+            target = p;
+          } else {
+            break;
+          }
+        }
+        if (target.parentElement) {
+          return { parent: target.parentElement, before: target, collapsed };
+        }
       }
     }
 
@@ -5639,7 +5720,7 @@
 
   function findNotebooksSectionElement() {
     const sideNav = document.querySelector?.(
-      'aside[data-test-id="side-nav"], bard-sidenav, side-navigation-v2'
+      'aside[data-test-id="side-nav"], sidenav-island-host, bard-sidenav, side-navigation-v2'
     );
     if (!sideNav) return null;
     const sections = Array.from(sideNav.querySelectorAll?.('nav section, section, [data-test-id*="notebook"]') || []);
@@ -5704,7 +5785,7 @@
     }
     const links = Array.from(
       document.querySelectorAll?.(
-        'aside[data-test-id="side-nav"] a[href*="/app/"], bard-sidenav a[href*="/app/"], side-navigation-v2 a[href*="/app/"], conversations-list a[href*="/app/"]'
+        'aside[data-test-id="side-nav"] a[href*="/app/"], sidenav-island-host a[href*="/app/"], bard-sidenav a[href*="/app/"], side-navigation-v2 a[href*="/app/"], conversations-list a[href*="/app/"]'
       ) || []
     ).filter((a) => !projectsSectionEl?.contains?.(a));
 

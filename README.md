@@ -19,7 +19,7 @@ To use both features, update Recent Messages to v0.8.7 and separately install Pr
 
 | Function | Userscript | Install / update | Documentation |
 | --- | --- | --- | --- |
-| Show 5-hour & weekly usage quotas, sidebar Projects (32 Google-style icons, new-chat-in-project, Replace Notebooks & WebDAV sync), right-side turn timeline, full-history Markdown export, Chinese/English UI, and Chat-only Auto Medium/High thinking level | **Gemini Companion** (v1.6.1) | [Install](https://raw.githubusercontent.com/nonlog/my_scripts/master/gemini-companion.user.js) | [Gemini Companion](userscripts/gemini-companion/README.md) |
+| Show 5-hour & weekly usage quotas, sidebar Projects (36 native Google Luminous Symbols icons, new-chat-in-project, Replace Notebooks & WebDAV sync), right-side turn timeline, full-history Markdown export, Chinese/English UI, and Chat-only Auto Medium/High thinking level | **Gemini Companion** (v1.7.0) | [Install](https://raw.githubusercontent.com/nonlog/my_scripts/master/gemini-companion.user.js) | [Gemini Companion](userscripts/gemini-companion/README.md) |
 
 ## Repository layout
 

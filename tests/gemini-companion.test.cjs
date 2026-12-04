@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v1.6.1 keeps Gemini Companion identity, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v1.7.0 keeps Gemini Companion identity, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+1\.6\.1/);
-  assert.match(metaSource, /@version\s+1\.6\.1/);
+  assert.match(scriptSource, /@version\s+1\.7\.0/);
+  assert.match(metaSource, /@version\s+1\.7\.0/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.match(scriptSource, /\.gxu-avatar-quota\s+\*\s*\{[\s\S]*?pointer-events:\s*none;/);
   assert.match(scriptSource, /Usage limits/);
