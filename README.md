@@ -19,16 +19,16 @@ To use both features, update Recent Messages to v0.8.7 and separately install Pr
 
 | Function | Userscript | Install / update | Documentation |
 | --- | --- | --- | --- |
-| Show 5-hour & weekly usage quotas, sidebar Projects folders, right-side turn timeline, Markdown export, and Chat-only Auto High thinking level | **Gemini Usage & Timeline** (v1.4.1) | [Install](https://raw.githubusercontent.com/nonlog/my_scripts/master/gemini-usage-timeline.user.js) | [Usage & Timeline](userscripts/gemini-usage-timeline/README.md) |
+| Show 5-hour & weekly usage quotas, sidebar Projects (with Replace Notebooks & WebDAV sync), right-side turn timeline, Markdown export, and Chat-only Auto High thinking level | **Gemini Companion** (v1.5.0) | [Install](https://raw.githubusercontent.com/nonlog/my_scripts/master/gemini-companion.user.js) | [Gemini Companion](userscripts/gemini-companion/README.md) |
 
 ## Repository layout
 
 - `chatgpt-recent-turns.user.js` / `.meta.js` — conversation compression and Turbo
 - `chatgpt-project-labels.user.js` / `.meta.js` — project suffixes in Recents
-- `gemini-usage-timeline.user.js` / `.meta.js` — Gemini Web 5h/weekly usage quotas and right-side turn timeline
+- `gemini-companion.user.js` / `.meta.js` — Gemini Web companion (5h/weekly quotas, Projects + WebDAV sync, timeline, Auto High)
 - `userscripts/chatgpt-recent-turns/README.md` — compression documentation
 - `userscripts/chatgpt-project-labels/README.md` — project-label documentation
-- `userscripts/gemini-usage-timeline/README.md` — Gemini usage & timeline documentation
+- `userscripts/gemini-companion/README.md` — Gemini Companion documentation
 - `tests/` — userscript regression checks
 
 ## Release policy

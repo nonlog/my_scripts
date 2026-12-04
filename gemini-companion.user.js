@@ -1,16 +1,17 @@
 // ==UserScript==
-// @name         Gemini Usage & Timeline
+// @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      1.4.1
-// @description  Show 5-hour and weekly usage quotas beside the Gemini Web sidebar profile, organize conversations into sidebar Projects, export Markdown, auto-select High thinking level in Chat mode, and navigate via a right-side turn timeline.
+// @version      1.5.0
+// @description  Gemini Web companion: 5h/weekly usage quotas, sidebar Projects (with optional Replace Notebooks & WebDAV sync), Markdown export, Chat-only Auto High thinking level, and right-side turn timeline.
+// @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%234285F4'/%3E%3Cstop offset='50%25' stop-color='%239B72CB'/%3E%3Cstop offset='100%25' stop-color='%23D96570'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%23131314'/%3E%3Cpath d='M32 10C32 22.5 41.5 32 54 32C41.5 32 32 41.5 32 54C32 41.5 22.5 32 10 32C22.5 32 32 22.5 32 10Z' fill='url(%23g)'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
 // @supportURL   https://github.com/nonlog/my_scripts/issues
-// @updateURL    https://raw.githubusercontent.com/nonlog/my_scripts/master/gemini-usage-timeline.meta.js
-// @downloadURL  https://raw.githubusercontent.com/nonlog/my_scripts/master/gemini-usage-timeline.user.js
+// @updateURL    https://raw.githubusercontent.com/nonlog/my_scripts/master/gemini-companion.meta.js
+// @downloadURL  https://raw.githubusercontent.com/nonlog/my_scripts/master/gemini-companion.user.js
 // @match        https://gemini.google.com/*
 // @run-at       document-idle
-// @inject-into  content
-// @grant        none
+// @grant        GM_xmlhttpRequest
+// @connect      *
 // ==/UserScript==
 
 (() => {
@@ -71,6 +72,8 @@
     sig: 'gxu_ut_query_sig_v1',
     mode: 'gxu_ut_display_mode_v1', // 'used' | 'remaining'
     autoHigh: 'gxu_ut_auto_high_thinking_v1', // '1' | '0'
+    replaceNotebooks: 'gxu_ut_replace_notebooks_v1', // '1' | '0'
+    webdav: 'gxu_ut_webdav_cfg_v1',
     cachePrefix: 'gxu_ut_quota_cache_v1_',
     bookmarksPrefix: 'gxu_ut_bookmarks_v1_',
     projectsPrefix: 'gxu_ut_projects_v1_',
@@ -1267,11 +1270,16 @@
         opacity: 1;
       }
 
+      [data-gxu-nb-hidden="true"] {
+        display: none !important;
+      }
+
       [data-gxu-dot-host="true"] {
         position: relative !important;
       }
 
-      .gxu-conv-project-dot {
+      [data-gxu-proj-dot="true"]::after {
+        content: '';
         position: absolute;
         left: 3px;
         top: 50%;
@@ -1279,8 +1287,44 @@
         width: 3px;
         height: 14px;
         border-radius: 999px;
+        background: var(--gxu-proj-color, #4285F4);
         pointer-events: none;
         z-index: 1;
+      }
+
+      .gxu-webdav-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin-bottom: 10px;
+      }
+
+      .gxu-webdav-label {
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--gxu-text-muted);
+      }
+
+      .gxu-webdav-check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        color: var(--gxu-text-primary);
+        margin: 6px 0 10px;
+        cursor: pointer;
+      }
+
+      .gxu-webdav-status {
+        font-size: 12px;
+        color: var(--gxu-text-muted);
+        min-height: 16px;
+        margin-bottom: 10px;
+        word-break: break-word;
+      }
+
+      .gxu-webdav-status[data-error="true"] {
+        color: var(--gxu-danger, #d93025);
       }
 
       .gxu-submenu-arrow {
@@ -3696,9 +3740,152 @@
     return projectState;
   }
 
+  function isReplaceNotebooksEnabled() {
+    const raw = safeGetStorage(STORAGE_KEYS.replaceNotebooks);
+    return raw === null || raw === undefined ? true : raw !== '0';
+  }
+
+  function setReplaceNotebooksEnabled(enabled) {
+    safeSetStorage(STORAGE_KEYS.replaceNotebooks, enabled ? '1' : '0');
+    syncNotebooksReplacement();
+    mountProjectsSection();
+  }
+
+  function loadWebDavConfig() {
+    try {
+      const raw = safeGetStorage(STORAGE_KEYS.webdav);
+      if (!raw) {
+        return { enabled: false, url: '', username: '', password: '', path: 'gemini-projects.json', autoSync: true, lastSyncAt: 0 };
+      }
+      const parsed = JSON.parse(raw);
+      return {
+        enabled: Boolean(parsed?.enabled),
+        url: String(parsed?.url || '').trim(),
+        username: String(parsed?.username || '').trim(),
+        password: String(parsed?.password || ''),
+        path: String(parsed?.path || 'gemini-projects.json').trim() || 'gemini-projects.json',
+        autoSync: parsed?.autoSync !== false,
+        lastSyncAt: Number(parsed?.lastSyncAt) || 0,
+      };
+    } catch {
+      return { enabled: false, url: '', username: '', password: '', path: 'gemini-projects.json', autoSync: true, lastSyncAt: 0 };
+    }
+  }
+
+  function saveWebDavConfig(cfg) {
+    safeSetStorage(STORAGE_KEYS.webdav, JSON.stringify(cfg));
+  }
+
+  function buildWebDavFileUrl(cfg) {
+    const base = String(cfg?.url || '').trim().replace(/\/+$/, '');
+    const path = String(cfg?.path || 'gemini-projects.json').trim().replace(/^\/+/, '');
+    if (!base) return '';
+    return `${base}/${path}`;
+  }
+
+  function webdavRequest(method, url, headers = {}, data = null) {
+    return new Promise((resolve, reject) => {
+      if (typeof GM_xmlhttpRequest === 'function') {
+        GM_xmlhttpRequest({
+          method,
+          url,
+          headers,
+          data,
+          timeout: 15000,
+          onload: (res) => resolve({ status: res.status, text: res.responseText || '' }),
+          onerror: (err) => reject(new Error(err?.error || 'Network error')),
+          ontimeout: () => reject(new Error('Request timed out')),
+        });
+        return;
+      }
+      if (typeof fetch === 'function') {
+        fetch(url, { method, headers, body: data || undefined })
+          .then(async (res) => resolve({ status: res.status, text: await res.text() }))
+          .catch(reject);
+        return;
+      }
+      reject(new Error('No HTTP client available'));
+    });
+  }
+
+  let webdavSyncTimer = null;
+  let webdavSyncInFlight = false;
+
+  function scheduleWebDavAutoSync(delayMs = 2500) {
+    const cfg = loadWebDavConfig();
+    if (!cfg.enabled || !cfg.autoSync || !cfg.url) return;
+    if (webdavSyncTimer) clearTimeout(webdavSyncTimer);
+    webdavSyncTimer = setTimeout(() => {
+      webdavSyncTimer = null;
+      syncProjectsWithWebDav({ silent: true });
+    }, delayMs);
+  }
+
+  async function syncProjectsWithWebDav({ silent = false } = {}) {
+    if (webdavSyncInFlight) return { ok: false, message: 'Sync already in progress' };
+    const cfg = loadWebDavConfig();
+    const targetUrl = buildWebDavFileUrl(cfg);
+    if (!targetUrl) return { ok: false, message: 'WebDAV URL is empty' };
+
+    webdavSyncInFlight = true;
+    try {
+      const headers = { Accept: 'application/json' };
+      if (cfg.username || cfg.password) {
+        headers.Authorization = 'Basic ' + btoa(unescape(encodeURIComponent(`${cfg.username}:${cfg.password}`)));
+      }
+      let remoteState = null;
+      const getRes = await webdavRequest('GET', targetUrl, headers);
+      if (getRes.status >= 200 && getRes.status < 300 && getRes.text.trim()) {
+        try {
+          remoteState = sanitizeProjectState(JSON.parse(getRes.text));
+        } catch {
+          remoteState = null;
+        }
+      } else if (getRes.status !== 404) {
+        return { ok: false, message: `GET failed (HTTP ${getRes.status})` };
+      }
+
+      const local = ensureProjectStateLoaded();
+      if (remoteState && remoteState.projects.length > 0) {
+        const byName = new Map(local.projects.map((p) => [p.name.toLowerCase(), p]));
+        for (const p of remoteState.projects) {
+          const existing = byName.get(p.name.toLowerCase());
+          if (existing) {
+            for (const it of p.items) {
+              if (!existing.items.some((x) => x.convId === it.convId)) {
+                existing.items.push(it);
+              }
+            }
+          } else {
+            local.projects.push(p);
+            byName.set(p.name.toLowerCase(), p);
+          }
+        }
+      }
+
+      const payload = JSON.stringify(local, null, 2);
+      const putRes = await webdavRequest('PUT', targetUrl, { ...headers, 'Content-Type': 'application/json; charset=utf-8' }, payload);
+      if (putRes.status < 200 || putRes.status >= 300) {
+        return { ok: false, message: `PUT failed (HTTP ${putRes.status})` };
+      }
+
+      safeSetStorage(STORAGE_KEYS.projectsPrefix + projectStateAccount, payload);
+      cfg.lastSyncAt = Date.now();
+      saveWebDavConfig(cfg);
+      renderProjectsSection(true);
+      syncNativeConversationDots(true);
+      return { ok: true, message: `Synced ${local.projects.length} projects` };
+    } catch (err) {
+      return { ok: false, message: err?.message || 'WebDAV sync failed' };
+    } finally {
+      webdavSyncInFlight = false;
+    }
+  }
+
   function saveProjectState() {
     const state = ensureProjectStateLoaded();
     safeSetStorage(STORAGE_KEYS.projectsPrefix + projectStateAccount, JSON.stringify(state));
+    scheduleWebDavAutoSync(2500);
   }
 
   function findProjectByConversation(convId) {
@@ -4306,10 +4493,130 @@
     positionFloatingMenu(projectActionsMenuEl, anchorRect);
   }
 
+  function openWebDavModal() {
+    ensureProjectFloatingDOM();
+    closeProjectPopups();
+    clearChildren(projectModalBackdropEl);
+
+    const cfg = loadWebDavConfig();
+    const urlInput = h('input', {
+      type: 'url',
+      className: 'gxu-modal-input',
+      placeholder: 'https://dav.example.com/dav',
+      value: cfg.url,
+    });
+    const userInput = h('input', {
+      type: 'text',
+      className: 'gxu-modal-input',
+      placeholder: 'Username',
+      value: cfg.username,
+    });
+    const passInput = h('input', {
+      type: 'password',
+      className: 'gxu-modal-input',
+      placeholder: 'Password / App password',
+      value: cfg.password,
+    });
+    const pathInput = h('input', {
+      type: 'text',
+      className: 'gxu-modal-input',
+      placeholder: 'gemini-projects.json',
+      value: cfg.path || 'gemini-projects.json',
+    });
+    const autoCheckbox = h('input', { type: 'checkbox' });
+    autoCheckbox.checked = cfg.autoSync !== false;
+
+    const statusEl = h('div', {
+      className: 'gxu-webdav-status',
+      textContent: cfg.lastSyncAt ? `Last synced: ${new Date(cfg.lastSyncAt).toLocaleTimeString()}` : 'Shares gemini-projects.json with Android Gemini Companion.',
+    });
+
+    const closeModal = () => projectModalBackdropEl.setAttribute('data-open', 'false');
+    const persistCfg = () => {
+      const next = {
+        enabled: Boolean(urlInput.value.trim()),
+        url: urlInput.value.trim(),
+        username: userInput.value.trim(),
+        password: passInput.value,
+        path: pathInput.value.trim() || 'gemini-projects.json',
+        autoSync: Boolean(autoCheckbox.checked),
+        lastSyncAt: cfg.lastSyncAt || 0,
+      };
+      saveWebDavConfig(next);
+      return next;
+    };
+
+    const cancelBtn = h('button', { type: 'button', className: 'gxu-modal-btn', textContent: 'Close' });
+    cancelBtn.addEventListener('click', closeModal);
+
+    const syncBtn = h('button', { type: 'button', className: 'gxu-modal-btn', 'data-primary': 'true', textContent: 'Save & Sync' });
+    syncBtn.addEventListener('click', async () => {
+      const next = persistCfg();
+      if (!next.url) {
+        statusEl.textContent = 'WebDAV disabled (URL cleared).';
+        statusEl.removeAttribute('data-error');
+        return;
+      }
+      statusEl.textContent = 'Syncing with WebDAV…';
+      statusEl.removeAttribute('data-error');
+      const res = await syncProjectsWithWebDav({ silent: false });
+      statusEl.textContent = res.message;
+      if (!res.ok) statusEl.setAttribute('data-error', 'true');
+    });
+
+    const card = h('div', { className: 'gxu-modal-card', role: 'dialog', 'aria-modal': 'true' }, [
+      h('div', { className: 'gxu-modal-title', textContent: 'WebDAV Sync (Desktop ↔ Android)' }),
+      h('div', { className: 'gxu-webdav-field' }, [h('span', { className: 'gxu-webdav-label', textContent: 'Server URL' }), urlInput]),
+      h('div', { className: 'gxu-webdav-field' }, [h('span', { className: 'gxu-webdav-label', textContent: 'Username' }), userInput]),
+      h('div', { className: 'gxu-webdav-field' }, [h('span', { className: 'gxu-webdav-label', textContent: 'Password' }), passInput]),
+      h('div', { className: 'gxu-webdav-field' }, [h('span', { className: 'gxu-webdav-label', textContent: 'Remote JSON Path' }), pathInput]),
+      h('label', { className: 'gxu-webdav-check' }, [autoCheckbox, h('span', { textContent: 'Auto-sync on startup & changes' })]),
+      statusEl,
+      h('div', { className: 'gxu-modal-actions' }, [cancelBtn, syncBtn]),
+    ]);
+    card.addEventListener('pointerdown', (e) => e.stopPropagation());
+    card.addEventListener('click', (e) => e.stopPropagation());
+
+    projectModalBackdropEl.appendChild(card);
+    projectModalBackdropEl.setAttribute('data-open', 'true');
+  }
+
   function openProjectsHeaderMenu(anchorRect) {
     ensureProjectFloatingDOM();
     closeProjectPopups();
     clearChildren(projectActionsMenuEl);
+
+    const replaceOn = isReplaceNotebooksEnabled();
+    const replaceBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      h('span', { className: 'gxu-fm-label', textContent: 'Replace Notebooks' }),
+      replaceOn ? h('span', { className: 'gxu-fm-check', textContent: '✓' }) : null,
+    ]);
+    replaceBtn.addEventListener('click', () => {
+      setReplaceNotebooksEnabled(!replaceOn);
+      closeProjectPopups();
+    });
+
+    const webdavCfg = loadWebDavConfig();
+    const webdavBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      h('span', { className: 'gxu-fm-label', textContent: 'WebDAV Sync…' }),
+    ]);
+    webdavBtn.addEventListener('click', () => {
+      openWebDavModal();
+    });
+
+    projectActionsMenuEl.appendChild(replaceBtn);
+    projectActionsMenuEl.appendChild(webdavBtn);
+    if (webdavCfg.enabled && webdavCfg.url) {
+      const syncNowBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+        h('span', { className: 'gxu-fm-label', textContent: 'Sync WebDAV now' }),
+      ]);
+      syncNowBtn.addEventListener('click', () => {
+        closeProjectPopups();
+        syncProjectsWithWebDav({ silent: false });
+      });
+      projectActionsMenuEl.appendChild(syncNowBtn);
+    }
+    projectActionsMenuEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
 
     const exportBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
       h('span', { className: 'gxu-fm-label', textContent: 'Export projects (JSON)' }),
@@ -4683,9 +4990,41 @@
     }
   }
 
+  function findNotebooksSectionElement() {
+    const sideNav = document.querySelector?.(
+      'aside[data-test-id="side-nav"], bard-sidenav, side-navigation-v2'
+    );
+    if (!sideNav) return null;
+    const sections = Array.from(sideNav.querySelectorAll?.('nav section, section, [data-test-id*="notebook"]') || []);
+    for (const sec of sections) {
+      if (sec === projectsSectionEl || projectsSectionEl?.contains?.(sec)) continue;
+      if (sec.querySelector?.('[data-test-id="conversation"], a[href*="/app/"]')) continue;
+      const headText = (sec.querySelector?.('h2, h3, [role="heading"], span, div')?.textContent || sec.textContent || '').trim();
+      if (/^(?:notebooks|笔记本)\b/i.test(headText) || /\bnew notebook\b|新建笔记本/i.test(sec.textContent || '')) {
+        return sec;
+      }
+    }
+    return null;
+  }
+
+  function syncNotebooksReplacement() {
+    const replace = isReplaceNotebooksEnabled();
+    const prevHidden = Array.from(document.querySelectorAll?.('[data-gxu-nb-hidden="true"]') || []);
+    const nbSec = findNotebooksSectionElement();
+    for (const el of prevHidden) {
+      if (!replace || el !== nbSec) {
+        el.removeAttribute?.('data-gxu-nb-hidden');
+      }
+    }
+    if (replace && nbSec) {
+      setAttrIfChanged(nbSec, 'data-gxu-nb-hidden', 'true');
+    }
+  }
+
   function mountProjectsSection() {
     createProjectsSectionDOM();
     ensureProjectStateLoaded();
+    syncNotebooksReplacement();
     const anchor = findProjectsMountAnchor();
     if (!anchor) {
       setAttrIfChanged(projectsSectionEl, 'data-hidden', 'true');
@@ -4693,8 +5032,14 @@
     }
 
     setAttrIfChanged(projectsSectionEl, 'data-hidden', anchor.collapsed ? 'true' : 'false');
-    if (projectsSectionEl.parentElement !== anchor.parent || projectsSectionEl.nextElementSibling !== anchor.before) {
-      anchor.parent.insertBefore(projectsSectionEl, anchor.before);
+    try {
+      if (projectsSectionEl.parentElement !== anchor.parent || projectsSectionEl.nextElementSibling !== anchor.before) {
+        if (!anchor.before || anchor.before.parentElement === anchor.parent) {
+          anchor.parent.insertBefore(projectsSectionEl, anchor.before || null);
+        }
+      }
+    } catch {
+      // Avoid interfering with mid-reconciliation DOM transitions
     }
     syncProjectTitlesFromDom();
     renderProjectsSection(false);
@@ -4720,13 +5065,16 @@
     if (!force && sig === lastConvDotsSig) return;
     lastConvDotsSig = sig;
 
+    // Pure CSS ::after attributes — NEVER mutate React's <a> child nodes
     for (const a of links) {
       const convId = normalizeConversationId(a.getAttribute?.('href') || '');
       const proj = convId ? convToProj.get(convId) : null;
-      const existingDot = a.querySelector?.('.gxu-conv-project-dot');
       if (!proj) {
-        existingDot?.remove?.();
-        a.removeAttribute?.('data-gxu-dot-host');
+        if (a.hasAttribute?.('data-gxu-proj-dot')) {
+          a.removeAttribute('data-gxu-proj-dot');
+          a.removeAttribute('data-gxu-dot-host');
+          a.style?.removeProperty?.('--gxu-proj-color');
+        }
         continue;
       }
       try {
@@ -4736,21 +5084,8 @@
       } catch {
         setAttrIfChanged(a, 'data-gxu-dot-host', 'true');
       }
-      if (existingDot) {
-        if (existingDot.getAttribute('data-project-id') !== proj.id || existingDot.getAttribute('title') !== `Project: ${proj.name}`) {
-          existingDot.setAttribute('data-project-id', proj.id);
-          existingDot.setAttribute('title', `Project: ${proj.name}`);
-          existingDot.style.background = proj.color;
-        }
-      } else {
-        const dot = h('span', {
-          className: 'gxu-conv-project-dot',
-          'data-project-id': proj.id,
-          title: `Project: ${proj.name}`,
-          style: `background:${proj.color}`,
-        });
-        a.appendChild(dot);
-      }
+      setAttrIfChanged(a, 'data-gxu-proj-dot', 'true');
+      a.style?.setProperty?.('--gxu-proj-color', proj.color);
     }
   }
 
@@ -5070,6 +5405,7 @@
     syncTimeline();
     ensureHighThinkingLevel();
     refreshQuota({ force: false });
+    scheduleWebDavAutoSync(2000);
 
     const observer = new MutationObserver((mutations) => {
       if (!hasExternalMutation(mutations)) return;

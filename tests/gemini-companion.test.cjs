@@ -7,8 +7,8 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 
 const repository = path.join(__dirname, '..');
-const scriptSource = readFileSync(path.join(repository, 'gemini-usage-timeline.user.js'), 'utf8');
-const metaSource = readFileSync(path.join(repository, 'gemini-usage-timeline.meta.js'), 'utf8');
+const scriptSource = readFileSync(path.join(repository, 'gemini-companion.user.js'), 'utf8');
+const metaSource = readFileSync(path.join(repository, 'gemini-companion.meta.js'), 'utf8');
 
 function createMiniDOM({
   href = 'https://gemini.google.com/u/1/app/2bbfca266bd7c135',
@@ -477,13 +477,16 @@ function createMiniDOM({
     clearInterval: () => {},
   };
 
-  vm.runInNewContext(scriptSource, context, { filename: 'gemini-usage-timeline.user.js' });
+  vm.runInNewContext(scriptSource, context, { filename: 'gemini-companion.user.js' });
   return { hookApi, document, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v1.4.1 uses English UI labels, matches metadata, disables child pointer-events, and avoids innerHTML', () => {
-  assert.match(scriptSource, /@version\s+1\.4\.1/);
-  assert.match(metaSource, /@version\s+1\.4\.1/);
+test('v1.5.0 uses Gemini Companion identity, icon, English UI labels, matches metadata, and avoids innerHTML', () => {
+  assert.match(scriptSource, /@name\s+Gemini Companion/);
+  assert.match(metaSource, /@name\s+Gemini Companion/);
+  assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
+  assert.match(scriptSource, /@version\s+1\.5\.0/);
+  assert.match(metaSource, /@version\s+1\.5\.0/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /Gemini 用量限额|5 小时限额|周限额|后重置/, 'UI labels must be English');
   assert.match(scriptSource, /\.gxu-avatar-quota\s+\*\s*\{[\s\S]*?pointer-events:\s*none;/);
@@ -1102,7 +1105,8 @@ test('mounts Sidebar Projects above conversations on React/Base-UI, supports CRU
     title: 'Conduit 项目阶段四修复',
   });
   assert.equal(env.hookApi.findProjectByConversation('c919fcece40da601')?.id, p1.id);
-  assert.ok(convLink.querySelector('.gxu-conv-project-dot'), 'renders project color dot on native sidebar link');
+  assert.equal(convLink.getAttribute('data-gxu-proj-dot'), 'true', 'sets CSS-only project dot attribute on native sidebar link without mutating React children');
+  assert.equal(convLink.querySelector('.gxu-conv-project-dot'), null, 'never appends child DOM nodes inside React conversation link');
 
   // Moving to p2 automatically removes from p1
   env.hookApi.assignConversationToProject(p2.id, {
