@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      1.8.0
+// @version      1.8.1
 // @description  Gemini Web companion: 5h/weekly usage quotas, sidebar Projects (42 native Google Lumi SVG vector icons, sidenav-island-host support, new-chat-in-project, active project highlight, Replace Notebooks & WebDAV sync), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -2270,6 +2270,12 @@
     let scope = gear.parentElement || sidenav || document.body;
     let cur = gear.parentElement;
     for (let depth = 0; depth < 5 && cur && cur !== sidenav && cur !== document.body; depth++) {
+      if (
+        (projectsSectionEl && cur.contains?.(projectsSectionEl)) ||
+        cur.querySelector?.('section, [data-test-id="conversation"], conversations-list')
+      ) {
+        break;
+      }
       const r = cur.getBoundingClientRect?.();
       if (r && r.height > 108) break;
       scope = cur;
@@ -2294,7 +2300,7 @@
 
     if (scope.querySelectorAll) {
       for (const media of scope.querySelectorAll('img, svg')) {
-        if (gear.contains?.(media)) continue;
+        if (gear.contains?.(media) || projectsSectionEl?.contains?.(media) || badgeEl?.contains?.(media)) continue;
         const r = media.getBoundingClientRect?.();
         if (inRowBand(r) && r.right > maxRight) {
           maxRight = r.right;
@@ -2309,16 +2315,26 @@
         const node = walker.currentNode;
         if (!node.textContent || !node.textContent.trim()) continue;
         const parent = node.parentElement;
-        if (!parent || gear.contains?.(parent)) continue;
+        if (!parent || gear.contains?.(parent) || projectsSectionEl?.contains?.(parent) || badgeEl?.contains?.(parent)) continue;
         range.selectNodeContents(node);
         const r = range.getBoundingClientRect?.();
         if (inRowBand(r) && r.right > maxRight) {
           maxRight = r.right;
         }
       }
-    } else if (Array.isArray(scope.children)) {
-      for (const child of scope.children) {
-        if (child === gear || child === badgeEl || child.contains?.(gear)) continue;
+    } else {
+      const descendants = scope.querySelectorAll ? scope.querySelectorAll('*') : (scope.children || []);
+      for (const child of descendants) {
+        if (
+          child === gear ||
+          child === badgeEl ||
+          child.contains?.(gear) ||
+          gear.contains?.(child) ||
+          projectsSectionEl?.contains?.(child) ||
+          badgeEl?.contains?.(child)
+        ) {
+          continue;
+        }
         const r = child.getBoundingClientRect?.();
         if (inRowBand(r) && r.right > maxRight) {
           maxRight = r.right;
@@ -2368,7 +2384,15 @@
       return;
     }
 
-    const left = Math.min(maxLeft, Math.max(72, minLeft));
+    // Horizontally center between profile text right edge and gear icon visual left edge
+    const gearIconEl = gear.querySelector?.('svg, mat-icon, .google-symbols, .luminous-symbols, .material-symbols-outlined, .material-symbols-rounded');
+    const gearIconRect = gearIconEl?.getBoundingClientRect?.();
+    const gearVisualLeft =
+      gearIconRect && gearIconRect.width > 0 && gearIconRect.left >= gearRect.left && gearIconRect.right <= gearRect.right
+        ? gearIconRect.left
+        : gearRect.left;
+    const centeredLeft = Math.round(profileRight + (gearVisualLeft - profileRight - badgeWidth) / 2);
+    const left = Math.min(maxLeft, Math.max(Math.max(72, minLeft), centeredLeft));
     const top = Math.round(gearRect.top + gearRect.height / 2 - 17);
 
     // 1px hysteresis prevents subpixel layout jitter and avoids unnecessary style mutations while hovered

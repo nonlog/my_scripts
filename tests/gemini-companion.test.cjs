@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v1.8.0 keeps Gemini Companion identity, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v1.8.1 keeps Gemini Companion identity, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+1\.8\.0/);
-  assert.match(metaSource, /@version\s+1\.8\.0/);
+  assert.match(scriptSource, /@version\s+1\.8\.1/);
+  assert.match(metaSource, /@version\s+1\.8\.1/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.match(scriptSource, /\.gxu-avatar-quota\s+\*\s*\{[\s\S]*?pointer-events:\s*none;/);
@@ -1646,4 +1646,14 @@ test('sidenav-island-host renders pure 960x960 SVG icons, toggles Replace Notebo
     false,
     'ignores Base-UI hover tooltip portal mutations'
   );
+
+  // 7. Wide sidebar (392px) horizontally centers the quota card between profile text and Settings gear
+  islandRoot.appendChild(env.footerRow);
+  env.gearBtn._rect = { left: 360, top: 850, right: 392, bottom: 882, width: 32, height: 32 };
+  env.profileBlock._rect = { left: 16, top: 846, right: 160, bottom: 886, width: 144, height: 40 };
+  env.hookApi.mountQuotaWidget();
+  const badge = env.document.getElementById('gxu-avatar-quota');
+  const leftGap = badge._rect.left - env.profileBlock._rect.right;
+  const rightGap = env.gearBtn._rect.left - badge._rect.right;
+  assert.ok(Math.abs(leftGap - rightGap) <= 2, `centers horizontally: leftGap=${leftGap}, rightGap=${rightGap}`);
 });
