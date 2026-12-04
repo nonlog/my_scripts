@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      1.5.2
-// @description  Gemini Web companion: 5h/weekly usage quotas, sidebar Projects (with optional Replace Notebooks & WebDAV sync), Markdown export, Chat-only Auto High thinking level, and right-side turn timeline.
+// @version      1.6.0
+// @description  Gemini Web companion: 5h/weekly usage quotas, sidebar Projects (Google-style vector icons, active project highlight, Replace Notebooks & WebDAV sync), Markdown export, Chat-only Auto Medium/High thinking level, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
 // @supportURL   https://github.com/nonlog/my_scripts/issues
@@ -1129,9 +1129,9 @@
       .gxu-proj-row {
         display: flex;
         align-items: center;
-        height: 32px;
-        padding: 0 4px 0 8px;
-        border-radius: 8px;
+        height: 34px;
+        padding: 0 6px 0 10px;
+        border-radius: 9999px;
         cursor: pointer;
         gap: 6px;
         box-sizing: border-box;
@@ -1140,6 +1140,20 @@
 
       .gxu-proj-row:hover {
         background: var(--gxu-surface-hover);
+      }
+
+      .gxu-proj-row[data-active="true"] {
+        background: var(--gxu-surface-hover);
+      }
+
+      .gxu-proj-row[data-active="true"] .gxu-proj-name {
+        font-weight: 600;
+        color: var(--gxu-text-primary);
+      }
+
+      .gxu-proj-row[data-active="true"] .gxu-proj-count {
+        font-weight: 600;
+        color: var(--gxu-text-primary);
       }
 
       .gxu-proj-row-main {
@@ -1210,8 +1224,8 @@
         display: flex;
         align-items: center;
         height: 30px;
-        padding: 0 4px 0 8px;
-        border-radius: 8px;
+        padding: 0 6px 0 10px;
+        border-radius: 9999px;
         gap: 4px;
         box-sizing: border-box;
         transition: background-color 120ms ease;
@@ -1243,7 +1257,7 @@
 
       .gxu-proj-chat-row[data-active="true"] .gxu-proj-chat-link,
       .gxu-proj-chat-row[data-active="true"] .gxu-proj-chat-link:visited {
-        font-weight: 500;
+        font-weight: 600;
         color: var(--gxu-text-primary) !important;
       }
 
@@ -1503,6 +1517,37 @@
 
       .gxu-color-swatch[data-selected="true"] {
         box-shadow: 0 0 0 2px var(--gxu-surface), 0 0 0 4px var(--gxu-text-primary);
+      }
+
+      .gxu-modal-icons {
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        gap: 6px;
+      }
+
+      .gxu-icon-swatch {
+        appearance: none;
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        border: 1px solid transparent;
+        background: transparent;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        cursor: pointer;
+        transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease;
+      }
+
+      .gxu-icon-swatch:hover {
+        background: var(--gxu-surface-hover);
+        transform: scale(1.06);
+      }
+
+      .gxu-icon-swatch[data-selected="true"] {
+        background: var(--gxu-surface-hover);
+        border-color: var(--gxu-accent-5h);
       }
 
       .gxu-modal-actions {
@@ -1855,14 +1900,16 @@
       'data-hidden': 'true',
       textContent: 'Chat',
     });
+    const initAutoLevel = getAutoThinkingLevel();
     const autoHighBtn = h('button', {
       type: 'button',
       className: 'gxu-pop-toggle',
       id: 'gxu-auto-high-btn',
-      'data-enabled': isAutoHighEnabled() ? 'true' : 'false',
+      'data-enabled': initAutoLevel !== 'off' ? 'true' : 'false',
+      'data-level': initAutoLevel,
       'data-workspace-mode': 'chat',
-      title: 'Automatically switch model thinking level to High in Chat mode',
-      textContent: isAutoHighEnabled() ? 'Auto High: ON' : 'Auto High: OFF',
+      title: 'Click to cycle Auto Thinking level in Chat mode (High → Medium → Off)',
+      textContent: formatAutoThinkingLabel(initAutoLevel),
     });
 
     popoverEl = h('div', { className: 'gxu-quota-popover', id: 'gxu-quota-popover' }, [
@@ -1962,11 +2009,13 @@
 
     autoHighBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const next = !isAutoHighEnabled();
-      setAutoHighEnabled(next);
-      autoHighBtn.setAttribute('data-enabled', next ? 'true' : 'false');
-      autoHighBtn.textContent = next ? 'Auto High: ON' : 'Auto High: OFF';
-      if (next) {
+      const cur = getAutoThinkingLevel();
+      const next = cur === 'high' ? 'medium' : cur === 'medium' ? 'off' : 'high';
+      setAutoThinkingLevel(next);
+      autoHighBtn.setAttribute('data-enabled', next !== 'off' ? 'true' : 'false');
+      autoHighBtn.setAttribute('data-level', next);
+      autoHighBtn.textContent = formatAutoThinkingLabel(next);
+      if (next !== 'off') {
         autoHighDoneScopes.clear();
         autoHighUserOverrides.clear();
         autoHighAttempts.clear();
@@ -3119,13 +3168,36 @@
   let lastObservedConvKey = '';
   let lastObservedWorkspaceMode = 'chat';
 
-  function isAutoHighEnabled() {
+  function normalizeAutoThinkingLevel(raw) {
+    const val = String(raw ?? '').trim().toLowerCase();
+    if (val === '0' || val === 'false' || val === 'off' || val === 'none') return 'off';
+    if (val === 'medium' || val === 'med' || val === 'mid') return 'medium';
+    return 'high';
+  }
+
+  function getAutoThinkingLevel() {
     const raw = safeGetStorage(STORAGE_KEYS.autoHigh);
-    return raw !== '0' && raw !== 'false';
+    if (raw === null || raw === undefined || raw === '') return 'high';
+    return normalizeAutoThinkingLevel(raw);
+  }
+
+  function setAutoThinkingLevel(level) {
+    const norm = normalizeAutoThinkingLevel(level);
+    safeSetStorage(STORAGE_KEYS.autoHigh, norm);
+  }
+
+  function formatAutoThinkingLabel(level) {
+    if (level === 'medium') return 'Auto: Medium';
+    if (level === 'off') return 'Auto: OFF';
+    return 'Auto: High';
+  }
+
+  function isAutoHighEnabled() {
+    return getAutoThinkingLevel() !== 'off';
   }
 
   function setAutoHighEnabled(enabled) {
-    safeSetStorage(STORAGE_KEYS.autoHigh, enabled ? '1' : '0');
+    setAutoThinkingLevel(enabled ? 'high' : 'off');
   }
 
   function isDraftConversationKey(convKey) {
@@ -3267,13 +3339,17 @@
       }
     }
     if (uiRefs.autoHighBtn) {
+      const level = getAutoThinkingLevel();
       setAttrIfChanged(uiRefs.autoHighBtn, 'data-workspace-mode', mode);
+      setAttrIfChanged(uiRefs.autoHighBtn, 'data-level', level);
+      setAttrIfChanged(uiRefs.autoHighBtn, 'data-enabled', level !== 'off' ? 'true' : 'false');
+      uiRefs.autoHighBtn.textContent = formatAutoThinkingLabel(level);
       setAttrIfChanged(
         uiRefs.autoHighBtn,
         'title',
         mode === 'task'
-          ? 'Task mode has no thinking-level menu (Auto High applies in Chat mode)'
-          : 'Automatically switch model thinking level to High in Chat mode'
+          ? 'Task mode has no thinking-level menu (Auto Thinking applies in Chat mode)'
+          : 'Click to cycle Auto Thinking level in Chat mode (High → Medium → Off)'
       );
     }
     return mode;
@@ -3290,6 +3366,9 @@
 
     const isAuto = /^(?:auto|自动)(?:\b|\s|$)/i.test(effectiveLabel) || /^(?:auto|自动)$/i.test(ariaSelection);
     const isHigh = /\bhigh\b|(?:^|\s)高(?:$|\s)/i.test(combinedSelection);
+    const isMedium = /\bmedium\b|(?:^|\s)中(?:$|\s)/i.test(combinedSelection);
+    const isLow = /\blow\b|(?:^|\s)低(?:$|\s)/i.test(combinedSelection);
+    const thinkingLevel = isHigh ? 'high' : isMedium ? 'medium' : isLow ? 'low' : '';
     const modelBase =
       effectiveLabel
         .replace(/\b(?:low|medium|high|thinking)\b/gi, '')
@@ -3297,7 +3376,7 @@
         .replace(/\s+/g, ' ')
         .trim() || ariaSelection || aria;
 
-    return { aria, text: cleanedText, isAuto, isHigh, modelBase };
+    return { aria, text: cleanedText, isAuto, isHigh, isMedium, thinkingLevel, modelBase };
   }
 
   function findModePickerButton() {
@@ -3358,11 +3437,13 @@
     const meta = extractModeButtonMeta(btn);
     const convKey = extractConversationKey() || 'new';
     const workspaceMode = getWorkspaceMode();
+    const targetLevel = getAutoThinkingLevel();
     return {
       meta,
       convKey,
       workspaceMode,
-      scopeKey: `${workspaceMode}::${convKey}::${meta.modelBase}`,
+      targetLevel,
+      scopeKey: `${workspaceMode}::${convKey}::${meta.modelBase}::${targetLevel}`,
     };
   }
 
@@ -3471,7 +3552,8 @@
   }
 
   function ensureHighThinkingLevel() {
-    if (!isAutoHighEnabled() || autoHighInFlight) return false;
+    const targetLevel = getAutoThinkingLevel();
+    if (targetLevel === 'off' || autoHighInFlight) return false;
     if (NON_CHAT_PATH_RE.test(location.pathname)) return false;
     if (Date.now() < autoHighNavSettleUntil) return false;
     if (isCurrentlyGenerating()) return false;
@@ -3485,7 +3567,7 @@
     if (workspaceMode === 'task') return false;
     if (meta.isAuto) return false;
     if (autoHighUserOverrides.has(scopeKey)) return false;
-    if (meta.isHigh) {
+    if (meta.thinkingLevel === targetLevel) {
       autoHighDoneScopes.add(scopeKey);
       return false;
     }
@@ -3509,36 +3591,41 @@
       return false;
     }
 
+    const subTriggerAlreadyRe =
+      targetLevel === 'medium'
+        ? /thinking\s*level\s+medium\b|思考[^\n]*中/i
+        : /thinking\s*level\s+high\b|思考[^\n]*高/i;
+
     (async () => {
       let outcome = 'retry';
       try {
         const menu = await pollForValue(() => findRootModeMenu(btn), [40, 60, 80, 100]);
         if (menu) {
           let thinkingItems = collectThinkingRadios(menu);
-          let highEntry = thinkingItems.find((x) => x.level === 'high') || null;
+          let targetEntry = thinkingItems.find((x) => x.level === targetLevel) || null;
 
-          if (!highEntry) {
+          if (!targetEntry) {
             const subTrigger = findThinkingSubmenuTrigger(menu);
             if (subTrigger) {
               const subText = stripMaterialIconLigatures(subTrigger.innerText || subTrigger.textContent || '');
-              if (/thinking\s*level\s+high\b|思考[^\n]*高/i.test(subText)) {
-                outcome = 'already_high';
+              if (subTriggerAlreadyRe.test(subText)) {
+                outcome = 'already_target';
               } else {
                 subTrigger.click?.();
-                const findSubHigh = () => {
+                const findSubTarget = () => {
                   const subMenus = Array.from(document.querySelectorAll?.('[role="menu"]') || []).filter(
                     (m) => m !== menu
                   );
                   for (const sm of subMenus) {
                     const subItems = collectThinkingRadios(sm);
-                    const hit = subItems.find((x) => x.level === 'high');
+                    const hit = subItems.find((x) => x.level === targetLevel);
                     if (hit) return hit;
                   }
                   return null;
                 };
 
-                highEntry = await pollForValue(findSubHigh, [45, 65]);
-                if (!highEntry && subTrigger.getAttribute?.('aria-expanded') !== 'true') {
+                targetEntry = await pollForValue(findSubTarget, [45, 65]);
+                if (!targetEntry && subTrigger.getAttribute?.('aria-expanded') !== 'true') {
                   if (typeof PointerEvent === 'function') {
                     subTrigger.dispatchEvent?.(
                       new PointerEvent('pointerenter', { bubbles: true, pointerType: 'mouse' })
@@ -3552,7 +3639,7 @@
                       new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true })
                     );
                   }
-                  highEntry = await pollForValue(findSubHigh, [55, 80]);
+                  targetEntry = await pollForValue(findSubTarget, [55, 80]);
                 }
               }
             } else {
@@ -3571,15 +3658,15 @@
             }
           }
 
-          if (highEntry) {
-            const { el: highItem } = highEntry;
-            if (highItem.getAttribute?.('aria-checked') === 'true') {
-              outcome = 'already_high';
-            } else if (highItem.getAttribute?.('aria-disabled') === 'true') {
+          if (targetEntry) {
+            const { el: targetItem } = targetEntry;
+            if (targetItem.getAttribute?.('aria-checked') === 'true') {
+              outcome = 'already_target';
+            } else if (targetItem.getAttribute?.('aria-disabled') === 'true') {
               outcome = 'unsupported';
             } else {
-              highItem.click?.();
-              outcome = 'clicked_high';
+              targetItem.click?.();
+              outcome = 'clicked_target';
               await waitMs(45);
             }
           }
@@ -3594,11 +3681,11 @@
         autoHighInFlight = false;
         syncWorkspaceModeUI();
 
-        if (outcome === 'already_high' || outcome === 'unsupported' || outcome === 'no_thinking_menu') {
+        if (outcome === 'already_target' || outcome === 'unsupported' || outcome === 'no_thinking_menu') {
           autoHighDoneScopes.add(scopeKey);
-        } else if (outcome === 'clicked_high') {
+        } else if (outcome === 'clicked_target') {
           const updatedBtn = findModePickerButton() || btn;
-          if (extractModeButtonMeta(updatedBtn).isHigh) {
+          if (extractModeButtonMeta(updatedBtn).thinkingLevel === targetLevel) {
             autoHighDoneScopes.add(scopeKey);
           } else if ((autoHighAttempts.get(scopeKey) || 0) < 3) {
             setTimeout(() => ensureHighThinkingLevel(), 500);
@@ -3624,6 +3711,125 @@
     '#f538a0', // Pink
     '#8e918f', // Neutral Slate
   ];
+
+  // Built-in Google Material Symbols Rounded style vector icons (24x24, 1.8px rounded strokes)
+  const PROJECT_ICONS = [
+    {
+      key: 'folder',
+      label: 'Folder',
+      androidIconId: 1,
+      paths: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
+    },
+    {
+      key: 'sparkle',
+      label: 'Gemini / AI',
+      androidIconId: 19,
+      paths: ['M12 3c.7 4.2 2.8 6.3 7 7-4.2.7-6.3 2.8-7 7-.7-4.2-2.8-6.3-7-7 4.2-.7 6.3-2.8 7-7z'],
+    },
+    {
+      key: 'code',
+      label: 'Code',
+      androidIconId: 12,
+      paths: ['M8 9l-4 3 4 3', 'M16 9l4 3-4 3', 'M13.5 6l-3 12'],
+    },
+    {
+      key: 'terminal',
+      label: 'Terminal',
+      androidIconId: 12,
+      paths: ['M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M8 10l2.5 2L8 14', 'M12.5 14H16'],
+    },
+    {
+      key: 'desktop',
+      label: 'Windows / PC',
+      androidIconId: 4,
+      paths: ['M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M8 20h8', 'M12 17v3'],
+    },
+    {
+      key: 'server',
+      label: 'VPS / Cloud',
+      androidIconId: 4,
+      paths: ['M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M4 15a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M8 7.5h.01', 'M8 16.5h.01'],
+    },
+    {
+      key: 'bolt',
+      label: 'API / Fast',
+      androidIconId: 12,
+      paths: ['M13 3L5.5 13H12l-1 8 7.5-10H12z'],
+    },
+    {
+      key: 'science',
+      label: 'Research',
+      androidIconId: 14,
+      paths: ['M9 3h6', 'M10 3v5.5L5.2 17.4A2 2 0 0 0 7 20h10a2 2 0 0 0 1.8-2.6L14 8.5V3', 'M8.5 14h7'],
+    },
+    {
+      key: 'work',
+      label: 'Work',
+      androidIconId: 4,
+      paths: ['M3 9a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'],
+    },
+    {
+      key: 'payments',
+      label: 'Finance',
+      androidIconId: 6,
+      paths: ['M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M3 10h18', 'M7 15h3'],
+    },
+    {
+      key: 'star',
+      label: 'Starred',
+      androidIconId: 19,
+      paths: ['M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z'],
+    },
+    {
+      key: 'book',
+      label: 'Docs / Notes',
+      androidIconId: 14,
+      paths: ['M5 5a2 2 0 0 1 2-2h12v16H7a2 2 0 0 0-2 2z', 'M5 19a2 2 0 0 1 2-2h12', 'M9 7h6'],
+    },
+    {
+      key: 'lightbulb',
+      label: 'Ideas',
+      androidIconId: 14,
+      paths: ['M9 18h6', 'M10 21h4', 'M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.1 1.4 1.3 2.4h5c.2-1 .6-1.8 1.3-2.4A6 6 0 0 0 12 3z'],
+    },
+    {
+      key: 'rocket',
+      label: 'Launch',
+      androidIconId: 19,
+      paths: ['M5 14c-1.5 1.5-1.5 4.5-1.5 4.5S6.5 18.5 8 17', 'M14 4c3 0 6 1 6 1s1 3 1 6c0 4-3.5 7.5-7 9l-5-5c1.5-3.5 5-7 9-7z', 'M14.5 9.5h.01'],
+    },
+    {
+      key: 'shield',
+      label: 'Security',
+      androidIconId: 4,
+      paths: ['M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z'],
+    },
+    {
+      key: 'globe',
+      label: 'Web / Network',
+      androidIconId: 1,
+      paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M3.6 9h16.8', 'M3.6 15h16.8', 'M12 3a13 13 0 0 1 0 18', 'M12 3a13 13 0 0 0 0 18'],
+    },
+  ];
+
+  const PROJECT_ICON_MAP = new Map(PROJECT_ICONS.map((ic) => [ic.key, ic]));
+
+  function resolveProjectIconKey(rawIcon, rawIconId) {
+    if (typeof rawIcon === 'string' && PROJECT_ICON_MAP.has(rawIcon.trim().toLowerCase())) {
+      return rawIcon.trim().toLowerCase();
+    }
+    const idNum = Number(rawIconId);
+    if (idNum === 12) return 'code';
+    if (idNum === 14) return 'science';
+    if (idNum === 4) return 'work';
+    if (idNum === 6) return 'payments';
+    if (idNum === 19) return 'star';
+    return 'folder';
+  }
+
+  function getAndroidIconIdForKey(iconKey) {
+    return PROJECT_ICON_MAP.get(resolveProjectIconKey(iconKey))?.androidIconId || 1;
+  }
 
   let projectsSectionEl = null;
   let projectsListEl = null;
@@ -3710,10 +3916,13 @@
           });
         }
       }
+      const icon = resolveProjectIconKey(p.icon, p.iconId);
       base.projects.push({
         id,
         name,
         color,
+        icon,
+        iconId: Number.isFinite(Number(p.iconId)) ? Number(p.iconId) : getAndroidIconIdForKey(icon),
         collapsed: Boolean(p.collapsed),
         items,
       });
@@ -3900,17 +4109,20 @@
     return state.projects.find((p) => p.items.some((it) => it.convId === id)) || null;
   }
 
-  function createProject(name, color = PROJECT_COLORS[0]) {
+  function createProject(name, color = PROJECT_COLORS[0], icon = 'folder') {
     const clean = String(name || '').trim().slice(0, 60);
     if (!clean) return null;
     const state = ensureProjectStateLoaded();
     const chosenColor = PROJECT_COLORS.includes(color)
       ? color
       : PROJECT_COLORS[state.projects.length % PROJECT_COLORS.length];
+    const chosenIcon = resolveProjectIconKey(icon);
     const proj = {
       id: `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       name: clean,
       color: chosenColor,
+      icon: chosenIcon,
+      iconId: getAndroidIconIdForKey(chosenIcon),
       collapsed: false,
       items: [],
     };
@@ -3922,7 +4134,7 @@
     return proj;
   }
 
-  function updateProject(projectId, { name, color } = {}) {
+  function updateProject(projectId, { name, color, icon } = {}) {
     const state = ensureProjectStateLoaded();
     const proj = state.projects.find((p) => p.id === projectId);
     if (!proj) return false;
@@ -3931,6 +4143,10 @@
     }
     if (color && PROJECT_COLORS.includes(color)) {
       proj.color = color;
+    }
+    if (icon) {
+      proj.icon = resolveProjectIconKey(icon);
+      proj.iconId = getAndroidIconIdForKey(proj.icon);
     }
     saveProjectState();
     renderProjectsSection(true);
@@ -4059,21 +4275,26 @@
     input.click?.();
   }
 
-  function makeFolderSvg(color) {
+  function makeProjectIconSvg(iconKey, color, size = 16) {
+    const def = PROJECT_ICON_MAP.get(resolveProjectIconKey(iconKey)) || PROJECT_ICONS[0];
     return svg(
       'svg',
       {
         viewBox: '0 0 24 24',
-        width: '15',
-        height: '15',
+        width: String(size),
+        height: String(size),
         fill: 'none',
         stroke: color || 'currentColor',
-        'stroke-width': '1.9',
+        'stroke-width': '1.85',
         'stroke-linecap': 'round',
         'stroke-linejoin': 'round',
       },
-      [svg('path', { d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' })]
+      def.paths.map((d) => svg('path', { d }))
     );
+  }
+
+  function makeFolderSvg(color, iconKey = 'folder') {
+    return makeProjectIconSvg(iconKey, color, 16);
   }
 
   function makeChevronSvg() {
@@ -4287,7 +4508,8 @@
     clearChildren(projectModalBackdropEl);
 
     let selectedColor = project?.color || PROJECT_COLORS[ensureProjectStateLoaded().projects.length % PROJECT_COLORS.length];
-    const titleText = mode === 'rename' ? 'Rename project' : 'New project';
+    let selectedIcon = resolveProjectIconKey(project?.icon, project?.iconId);
+    const titleText = mode === 'rename' ? 'Edit project' : 'New project';
 
     const input = h('input', {
       type: 'text',
@@ -4296,6 +4518,31 @@
       maxlength: '60',
     });
     input.value = project?.name || '';
+
+    const iconSwatches = [];
+    const renderIconSwatches = () => {
+      for (const entry of iconSwatches) {
+        clearChildren(entry.btn);
+        entry.btn.appendChild(makeProjectIconSvg(entry.key, selectedColor, 17));
+        entry.btn.setAttribute('data-selected', entry.key === selectedIcon ? 'true' : 'false');
+      }
+    };
+
+    for (const ic of PROJECT_ICONS) {
+      const btn = h('button', {
+        type: 'button',
+        className: 'gxu-icon-swatch',
+        'data-icon': ic.key,
+        'data-selected': ic.key === selectedIcon ? 'true' : 'false',
+        title: ic.label,
+        'aria-label': ic.label,
+      }, [makeProjectIconSvg(ic.key, selectedColor, 17)]);
+      btn.addEventListener('click', () => {
+        selectedIcon = ic.key;
+        renderIconSwatches();
+      });
+      iconSwatches.push({ key: ic.key, btn });
+    }
 
     const swatches = PROJECT_COLORS.map((c) => {
       const btn = h('button', {
@@ -4309,6 +4556,7 @@
       btn.addEventListener('click', () => {
         selectedColor = c;
         swatches.forEach((s) => s.setAttribute('data-selected', s === btn ? 'true' : 'false'));
+        renderIconSwatches();
       });
       return btn;
     });
@@ -4324,9 +4572,9 @@
         return;
       }
       if (mode === 'rename' && project) {
-        updateProject(project.id, { name: val, color: selectedColor });
+        updateProject(project.id, { name: val, color: selectedColor, icon: selectedIcon });
       } else {
-        const created = createProject(val, selectedColor);
+        const created = createProject(val, selectedColor, selectedIcon);
         if (created && assignConv) {
           assignConversationToProject(created.id, assignConv);
         }
@@ -4359,6 +4607,7 @@
       h('div', { className: 'gxu-modal-title', textContent: titleText }),
       input,
       h('div', { className: 'gxu-modal-colors' }, swatches),
+      h('div', { className: 'gxu-modal-icons' }, iconSwatches.map((x) => x.btn)),
       h('div', { className: 'gxu-modal-actions' }, [cancelBtn, saveBtn]),
     ]);
     card.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -4404,7 +4653,7 @@
       for (const proj of state.projects) {
         const isMember = currentProj?.id === proj.id;
         const itemBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
-          makeFolderSvg(proj.color),
+          makeProjectIconSvg(proj.icon, proj.color, 16),
           h('span', { className: 'gxu-fm-label', textContent: proj.name }),
           isMember ? h('span', { className: 'gxu-fm-check', textContent: '✓' }) : null,
         ]);
@@ -4478,7 +4727,7 @@
     }
 
     const renameBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
-      h('span', { className: 'gxu-fm-label', textContent: 'Rename / Change color' }),
+      h('span', { className: 'gxu-fm-label', textContent: 'Edit name, icon & color' }),
     ]);
     renameBtn.addEventListener('click', () => {
       openProjectModal({ mode: 'rename', project: proj });
@@ -4866,6 +5115,7 @@
         id: p.id,
         name: p.name,
         color: p.color,
+        icon: p.icon || 'folder',
         collapsed: p.collapsed,
         items: p.items.map((it) => `${it.convId}:${it.title}`),
       })),
@@ -4908,13 +5158,23 @@
         openProjectFolderMenu(proj, moreBtn.getBoundingClientRect?.());
       });
 
+      const isActiveProj = Boolean(activeProj && activeProj.id === proj.id);
       const rowMain = h('div', { className: 'gxu-proj-row-main' }, [
-        h('span', { className: 'gxu-proj-folder-icon' }, [makeFolderSvg(proj.color)]),
+        h('span', { className: 'gxu-proj-folder-icon' }, [makeProjectIconSvg(proj.icon, proj.color, 16)]),
         h('span', { className: 'gxu-proj-name', textContent: proj.name, title: proj.name }),
         h('span', { className: 'gxu-proj-count', textContent: String(proj.items.length) }),
       ]);
 
-      const row = h('div', { className: 'gxu-proj-row', role: 'button', tabindex: '0' }, [rowMain, moreBtn]);
+      const row = h(
+        'div',
+        {
+          className: 'gxu-proj-row',
+          role: 'button',
+          tabindex: '0',
+          'data-active': isActiveProj ? 'true' : 'false',
+        },
+        [rowMain, moreBtn]
+      );
       row.addEventListener('click', (e) => {
         if (moreBtn.contains?.(e.target)) return;
         e.stopPropagation();
