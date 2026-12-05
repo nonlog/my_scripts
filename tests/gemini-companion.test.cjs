@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.0.2 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.0.3 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.0\.2/);
-  assert.match(metaSource, /@version\s+2\.0\.2/);
+  assert.match(scriptSource, /@version\s+2\.0\.3/);
+  assert.match(metaSource, /@version\s+2\.0\.3/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -1742,4 +1742,55 @@ test('v2.0.2 Replace Notebooks hides div-wrapped Notebooks section even when not
   assert.equal(nbDiv.getAttribute('data-gxu-nb-hidden'), 'true', 'hides div-wrapped Notebooks section');
   assert.equal(topNav.getAttribute('data-gxu-nb-hidden'), null, 'never hides top New chat nav');
   assert.equal(allSec.getAttribute('data-gxu-nb-hidden'), null, 'never hides All conversations section');
+});
+
+test('v2.0.3 never mounts Projects inside <article> chat pane and hides Notebookskeyboard_arrow_down + Add to notebook', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/app/d542274c7c5d40e8' });
+  const bardSidenav = env.document.createElement('bard-sidenav');
+
+  // Main chat pane inside bard-sidenav containing user message mentioning "new notebook"
+  const article = env.document.createElement('article');
+  const chatTurnSec = env.document.createElement('section');
+  chatTurnSec.textContent = '怎么还是有 new notebook, add to notebook';
+  article.appendChild(chatTurnSec);
+
+  const islandHost = env.document.createElement('sidenav-island-host');
+  islandHost._rect = { left: 0, top: 0, right: 288, bottom: 746, width: 288, height: 746 };
+  const multiCol = env.document.createElement('div');
+
+  const nbOuter = env.document.createElement('div');
+  const nbSec = env.document.createElement('section');
+  const nbHdr = env.document.createElement('header');
+  nbHdr.textContent = 'Notebookskeyboard_arrow_down';
+  const nbNav = env.document.createElement('nav');
+  nbNav.textContent = 'add_2New notebooknotebooktestmore_vert';
+  nbSec.appendChild(nbHdr);
+  nbSec.appendChild(nbNav);
+  nbOuter.appendChild(nbSec);
+
+  const allOuter = env.document.createElement('div');
+  const allSec = env.document.createElement('section');
+  const allHdr = env.document.createElement('header');
+  allHdr.textContent = 'Allkeyboard_arrow_downfilter_alt';
+  const conv = env.document.createElement('a');
+  conv.setAttribute('data-test-id', 'conversation');
+  conv.setAttribute('href', '/app/d542274c7c5d40e8');
+  conv.textContent = 'Chat 1';
+  allSec.appendChild(allHdr);
+  allSec.appendChild(conv);
+  allOuter.appendChild(allSec);
+
+  multiCol.appendChild(nbOuter);
+  multiCol.appendChild(allOuter);
+  islandHost.appendChild(multiCol);
+  bardSidenav.appendChild(article);
+  bardSidenav.appendChild(islandHost);
+  env.sidenav.replaceChildren(bardSidenav);
+
+  env.hookApi.mountProjectsSection();
+  const projSec = env.document.getElementById('gxu-projects-section');
+  assert.ok(islandHost.contains(projSec), 'Projects mounts inside sidenav-island-host, NEVER inside <article>');
+  assert.equal(article.contains(projSec), false);
+  assert.equal(nbOuter.getAttribute('data-gxu-nb-hidden'), 'true', 'hides Notebookskeyboard_arrow_down section wrapper');
+  assert.equal(chatTurnSec.getAttribute('data-gxu-nb-hidden'), null, 'never hides chat turn mentioning new notebook');
 });

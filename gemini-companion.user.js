@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.0.2
+// @version      2.0.3
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -1448,9 +1448,17 @@
         color: var(--gxu-accent-high);
       }
 
-      /* Injected Native 3-Dot Conversation Menu Items (Single-Line, Pixel-Matched to Native Siblings) */
-      #gxu-menu-project-item,
-      #gxu-menu-project-remove {
+      /* Injected Native 3-Dot Conversation Menu Items:
+         - Cloned rows (.gxu-cloned-menu-item) inherit 100% of native className/typography/icon/padding/hover.
+         - Fallback rows (.gxu-menu-project-fallback) provide clean M3 styling only if no native template exists. */
+      #gxu-menu-project-item.gxu-cloned-menu-item,
+      #gxu-menu-project-remove.gxu-cloned-menu-item {
+        cursor: pointer;
+        user-select: none;
+      }
+
+      #gxu-menu-project-item.gxu-menu-project-fallback,
+      #gxu-menu-project-remove.gxu-menu-project-fallback {
         display: flex !important;
         flex-direction: row !important;
         align-items: center !important;
@@ -1465,7 +1473,7 @@
         background: transparent;
         color: var(--gxu-text-primary);
         font-family: var(--gxu-font);
-        font-size: 14px;
+        font-size: 13.5px;
         font-weight: 400;
         line-height: 20px;
         cursor: pointer;
@@ -1475,16 +1483,16 @@
         transition: background-color 120ms ease;
       }
 
-      #gxu-menu-project-item:hover,
-      #gxu-menu-project-remove:hover {
+      #gxu-menu-project-item.gxu-menu-project-fallback:hover,
+      #gxu-menu-project-remove.gxu-menu-project-fallback:hover {
         background: var(--gxu-surface-hover);
       }
 
-      #gxu-menu-project-item > svg,
-      #gxu-menu-project-remove > svg {
-        width: 18px;
-        height: 18px;
-        flex: 0 0 18px;
+      #gxu-menu-project-item.gxu-menu-project-fallback > svg,
+      #gxu-menu-project-remove.gxu-menu-project-fallback > svg {
+        width: 16px;
+        height: 16px;
+        flex: 0 0 16px;
         color: currentColor;
       }
 
@@ -1498,11 +1506,11 @@
 
       .gxu-submenu-arrow {
         margin-left: auto !important;
-        padding-left: 4px;
+        padding-left: 8px;
         display: inline-flex !important;
         align-items: center !important;
         color: currentColor;
-        opacity: 0.72;
+        opacity: 0.65;
         flex: 0 0 auto !important;
         pointer-events: none;
       }
@@ -5543,23 +5551,44 @@
     return target;
   }
 
+  function getSideNavRoot() {
+    return (
+      document.querySelector?.('aside[data-test-id="side-nav"]') ||
+      document.querySelector?.('sidenav-island-host') ||
+      document.querySelector?.('.sidenav-island-root') ||
+      document.querySelector?.('side-navigation-v2') ||
+      document.querySelector?.('bard-sidenav') ||
+      null
+    );
+  }
+
+  function isInsideMainChatPane(el) {
+    if (!el) return false;
+    if (el.closest?.('article, main, [role="main"], chat-window, .conversation-container, infinite-scroller')) {
+      return true;
+    }
+    const r = el.getBoundingClientRect?.();
+    if (r && r.width > 0 && (r.left > 400 || r.width > 480)) return true;
+    return false;
+  }
+
   function findNativeConversationsSection(sideNav, nbSec) {
     if (!sideNav) return null;
     const convNodes = Array.from(
       sideNav.querySelectorAll?.('[data-test-id="conversation"], section a[href*="/app/"]') || []
-    ).filter((el) => !projectsSectionEl?.contains?.(el));
+    ).filter((el) => !projectsSectionEl?.contains?.(el) && !isInsideMainChatPane(el));
     for (const el of convNodes) {
       const sec = el.closest?.('section');
-      if (sec && sec !== projectsSectionEl && !projectsSectionEl?.contains?.(sec) && sec !== nbSec) {
+      if (sec && sec !== projectsSectionEl && !projectsSectionEl?.contains?.(sec) && sec !== nbSec && !isInsideMainChatPane(sec)) {
         return sec;
       }
     }
     const sections = Array.from(sideNav.querySelectorAll?.('section') || []).filter(
-      (s) => s !== projectsSectionEl && !projectsSectionEl?.contains?.(s) && s !== nbSec
+      (s) => s !== projectsSectionEl && !projectsSectionEl?.contains?.(s) && s !== nbSec && !isInsideMainChatPane(s)
     );
     for (const sec of sections) {
       const headText = (sec.querySelector?.('header, h2, h3, [role="heading"], button, span')?.textContent || '').trim();
-      if (/^(?:all|chats|recent|全部|对话|近期)/i.test(headText)) {
+      if (/^(?:all|chats|recent|全部|对话|近期)(?:\b|keyboard_arrow|expand_|arrow_drop|filter_alt|$)/i.test(headText)) {
         return sec;
       }
     }
@@ -5568,9 +5597,10 @@
 
   function findProjectsMountAnchor() {
     // 1. React / Base-UI Island (`aside[data-test-id="side-nav"]` OR `sidenav-island-host` inside `<bard-sidenav>`)
-    const reactSideNav = document.querySelector?.(
-      'aside[data-test-id="side-nav"], sidenav-island-host, .sidenav-island-root'
-    );
+    const reactSideNav =
+      document.querySelector?.('aside[data-test-id="side-nav"]') ||
+      document.querySelector?.('sidenav-island-host') ||
+      document.querySelector?.('.sidenav-island-root');
     if (reactSideNav) {
       const navRect = reactSideNav.getBoundingClientRect?.();
       const collapsed = Boolean(navRect && navRect.width > 0 && navRect.width < 170);
@@ -5579,24 +5609,23 @@
       const convSection = findNativeConversationsSection(reactSideNav, nbSec);
       const replaceNb = isReplaceNotebooksEnabled();
 
-      if (replaceNb && nbSec) {
+      if (replaceNb && nbSec && reactSideNav.contains?.(nbSec)) {
         const nbUnit = getSectionMountUnit(nbSec, reactSideNav);
-        if (nbUnit && nbUnit.parentElement) {
+        if (nbUnit && nbUnit.parentElement && reactSideNav.contains?.(nbUnit.parentElement)) {
           return { parent: nbUnit.parentElement, before: nbUnit, collapsed };
         }
       }
 
-      if (convSection) {
+      if (convSection && reactSideNav.contains?.(convSection)) {
         const convUnit = getSectionMountUnit(convSection, reactSideNav);
-        if (convUnit && convUnit.parentElement) {
+        if (convUnit && convUnit.parentElement && reactSideNav.contains?.(convUnit.parentElement)) {
           return { parent: convUnit.parentElement, before: convUnit, collapsed };
         }
       }
 
-      if (nbSec) {
+      if (nbSec && reactSideNav.contains?.(nbSec)) {
         const nbUnit = getSectionMountUnit(nbSec, reactSideNav);
-        if (nbUnit && nbUnit.parentElement) {
-          // When Replace Notebooks is OFF and All section is absent, place Projects right AFTER Notebooks
+        if (nbUnit && nbUnit.parentElement && reactSideNav.contains?.(nbUnit.parentElement)) {
           let afterNb = nbUnit.nextElementSibling;
           if (afterNb === projectsSectionEl) {
             return { parent: nbUnit.parentElement, before: projectsSectionEl.nextElementSibling || null, collapsed };
@@ -5604,13 +5633,15 @@
           return { parent: nbUnit.parentElement, before: replaceNb ? nbUnit : (afterNb || null), collapsed };
         }
       }
+      // Never fall through to Angular / main-pane selectors while React sidenav-island-host is present
+      return null;
     }
 
-    // 2. Angular: insert right before <conversations-list> inside .chat-history-list (or fallback to sidenav scroll container)
+    // 2. Angular: insert right before <conversations-list> inside .chat-history-list (strictly inside sidenav)
     const angularConvList = document.querySelector?.(
       'conversations-list, [data-test-id="all-conversations"]'
     );
-    if (angularConvList && angularConvList.parentElement) {
+    if (angularConvList && angularConvList.parentElement && !isInsideMainChatPane(angularConvList)) {
       const gear = findSettingsGearButton();
       const gearRect = gear?.getBoundingClientRect?.();
       const collapsed = Boolean(gearRect && gearRect.right < 165);
@@ -5618,9 +5649,9 @@
     }
 
     const angularFallbackContainer = document.querySelector?.(
-      '.chat-history-list, side-navigation-v2 .overflow-container, bard-sidenav .overflow-container'
+      'side-navigation-v2 .chat-history-list, bard-sidenav .chat-history-list, side-navigation-v2 .overflow-container, bard-sidenav .overflow-container'
     );
-    if (angularFallbackContainer) {
+    if (angularFallbackContainer && !isInsideMainChatPane(angularFallbackContainer)) {
       const gear = findSettingsGearButton();
       const gearRect = gear?.getBoundingClientRect?.();
       const collapsed = Boolean(gearRect && gearRect.right < 165);
@@ -5857,35 +5888,36 @@
   }
 
   function findNotebooksSectionElement() {
-    const sideNav = document.querySelector?.(
-      'aside[data-test-id="side-nav"], sidenav-island-host, .sidenav-island-root, bard-sidenav, side-navigation-v2'
-    );
+    const sideNav = getSideNavRoot();
     if (!sideNav) return null;
 
     const isContainerTooBroad = (el) => {
       if (!el || el === sideNav || el === document.body) return true;
+      if (isInsideMainChatPane(el)) return true;
       if (el === projectsSectionEl || projectsSectionEl?.contains?.(el) || el.contains?.(projectsSectionEl)) {
         return true;
       }
       if (el.querySelector?.('[data-test-id="conversation"]')) return true;
       const txt = (el.textContent || '').trim();
-      // Reject wrappers that also contain top navigation ("New chat") or the conversations list ("All")
       if (/\bnew chat\b|发起新对话|新对话/i.test(txt)) return true;
       const headings = Array.from(el.querySelectorAll?.('header, h2, h3, [role="heading"]') || []);
-      if (headings.some((hEl) => /^(?:all|chats|recent|全部|对话|近期)\b/i.test((hEl.textContent || '').trim()))) {
+      if (headings.some((hEl) => /^(?:all|chats|recent|全部|对话|近期)(?:\b|keyboard_arrow|expand_|arrow_drop|filter_alt|$)/i.test((hEl.textContent || '').trim()))) {
         return true;
       }
       return false;
     };
 
-    // 1. Fast path: semantic section / region / data-test-id
+    // 1. Fast path: semantic section / region / data-test-id strictly inside sideNav
     const sections = Array.from(
       sideNav.querySelectorAll?.('nav section, section, [role="region"], [data-test-id*="notebook"]') || []
     );
     for (const sec of sections) {
       if (isContainerTooBroad(sec)) continue;
       const headText = (sec.querySelector?.('header, h2, h3, [role="heading"], button, span, div')?.textContent || sec.textContent || '').trim();
-      if (/^(?:notebooks|笔记本)\b/i.test(headText) || /\bnew notebook\b|新建笔记本/i.test(sec.textContent || '')) {
+      if (
+        /^(?:notebooks|笔记本)(?:\b|keyboard_arrow|expand_|arrow_drop|$)/i.test(headText) ||
+        /\bnew notebook\b|新建笔记本/i.test(sec.textContent || '')
+      ) {
         return sec;
       }
     }
@@ -5894,10 +5926,13 @@
     const candidates = Array.from(sideNav.querySelectorAll?.('h2, h3, header, [role="heading"], button, a, span, div') || []);
     let anchorEl = null;
     for (const el of candidates) {
-      if (el === projectsSectionEl || projectsSectionEl?.contains?.(el)) continue;
+      if (el === projectsSectionEl || projectsSectionEl?.contains?.(el) || isInsideMainChatPane(el)) continue;
       if (el.children && el.children.length > 2) continue;
       const t = (el.textContent || '').trim();
-      if (/^(?:notebooks|笔记本)$/i.test(t) || /^(?:\+\s*)?(?:new notebook|新建笔记本)$/i.test(t)) {
+      if (
+        /^(?:notebooks|笔记本)(?:\b|keyboard_arrow|expand_|arrow_drop|$)/i.test(t) ||
+        /^(?:\+\s*|add_2\s*)?(?:new notebook|新建笔记本)$/i.test(t)
+      ) {
         anchorEl = el;
         break;
       }
@@ -5909,7 +5944,7 @@
     for (let depth = 0; depth < 6 && cur && cur !== sideNav; depth++) {
       if (isContainerTooBroad(cur)) break;
       const txt = cur.textContent || '';
-      if (/\bnotebooks\b|笔记本/i.test(txt) && /\bnew notebook\b|新建笔记本/i.test(txt)) {
+      if (/notebooks|笔记本/i.test(txt) && (/new notebook|新建笔记本/i.test(txt) || cur.tagName === 'SECTION')) {
         best = cur;
       } else if (best === anchorEl) {
         best = cur;
@@ -5919,23 +5954,82 @@
     return best !== anchorEl ? best : anchorEl.parentElement;
   }
 
+  function collectNotebooksElementsToHide(nbSec, sideNav) {
+    const out = new Set();
+    if (!nbSec) return out;
+    const nbUnit = getSectionMountUnit(nbSec, sideNav);
+    out.add(nbSec);
+    if (nbUnit && nbUnit !== nbSec) out.add(nbUnit);
+
+    // If Notebooks is rendered as a flat list (heading + "+ New notebook" + notebook links as siblings
+    // inside the same parent container), also collect following siblings up to the "All"/conversations boundary.
+    const unitText = (nbUnit?.textContent || nbSec.textContent || '').trim();
+    const anchor = nbUnit || nbSec;
+    if (anchor.parentElement && !/\bnew notebook\b|新建笔记本/i.test(unitText)) {
+      let cur = anchor.nextElementSibling;
+      let steps = 0;
+      while (cur && steps < 30) {
+        steps += 1;
+        if (cur === projectsSectionEl || cur.contains?.(projectsSectionEl)) {
+          cur = cur.nextElementSibling;
+          continue;
+        }
+        if (cur.querySelector?.('[data-test-id="conversation"]')) break;
+        const headText = (cur.querySelector?.('header, h2, h3, [role="heading"]')?.textContent || cur.textContent || '').trim();
+        if (/^(?:all|chats|recent|gems|explore|settings|全部|对话|近期|设置)\b/i.test(headText)) break;
+        if (/\bnew chat\b|发起新对话/i.test(headText)) break;
+        out.add(cur);
+        cur = cur.nextElementSibling;
+      }
+    }
+    return out;
+  }
+
   function syncNotebooksReplacement() {
     const replace = isReplaceNotebooksEnabled();
     const prevHidden = Array.from(document.querySelectorAll?.('[data-gxu-nb-hidden="true"]') || []);
-    const sideNav = document.querySelector?.(
-      'aside[data-test-id="side-nav"], sidenav-island-host, .sidenav-island-root, bard-sidenav, side-navigation-v2'
-    );
+    const sideNav = getSideNavRoot();
     const nbSec = findNotebooksSectionElement();
-    const nbUnit = nbSec ? getSectionMountUnit(nbSec, sideNav) : null;
+    const targets = replace ? collectNotebooksElementsToHide(nbSec, sideNav) : new Set();
+
+    // Also catch any orphaned "+ New notebook" row if the "Notebooks" header scrolled out or wasn't wrapped
+    if (replace && sideNav) {
+      const nbBtns = Array.from(sideNav.querySelectorAll?.('button, a, [role="button"], [role="listitem"]') || []);
+      for (const el of nbBtns) {
+        if (el === projectsSectionEl || projectsSectionEl?.contains?.(el)) continue;
+        const t = (el.textContent || '').trim();
+        if (/^(?:\+\s*)?(?:new notebook|新建笔记本)$/i.test(t)) {
+          const unit = getSectionMountUnit(el, sideNav) || el;
+          targets.add(unit);
+          // Collect following sibling notebook items until "All" / conversation list
+          let cur = unit.nextElementSibling;
+          let steps = 0;
+          while (cur && steps < 25) {
+            steps += 1;
+            if (cur === projectsSectionEl || cur.contains?.(projectsSectionEl)) {
+              cur = cur.nextElementSibling;
+              continue;
+            }
+            if (cur.querySelector?.('[data-test-id="conversation"]')) break;
+            const headText = (cur.querySelector?.('header, h2, h3, [role="heading"]')?.textContent || cur.textContent || '').trim();
+            if (/^(?:all|chats|recent|gems|explore|settings|全部|对话|近期|设置)\b/i.test(headText)) break;
+            targets.add(cur);
+            cur = cur.nextElementSibling;
+          }
+        }
+      }
+    }
+
     for (const el of prevHidden) {
-      if (!replace || (el !== nbSec && el !== nbUnit)) {
+      // Do not touch menu items managed by syncMenuProjectItem
+      if (el.closest?.('[role="menu"], .mat-mdc-menu-panel, .mat-menu-panel')) continue;
+      if (!replace || !targets.has(el)) {
         el.removeAttribute?.('data-gxu-nb-hidden');
       }
     }
-    if (replace && nbSec) {
-      setAttrIfChanged(nbSec, 'data-gxu-nb-hidden', 'true');
-      if (nbUnit && nbUnit !== nbSec) {
-        setAttrIfChanged(nbUnit, 'data-gxu-nb-hidden', 'true');
+    if (replace) {
+      for (const el of targets) {
+        setAttrIfChanged(el, 'data-gxu-nb-hidden', 'true');
       }
     }
   }
@@ -6019,83 +6113,90 @@
     return Boolean(lastSidebarMenuConv && Date.now() - lastSidebarMenuConv.at < 4000);
   }
 
-  function mirrorNativeMenuRowStyle(btn, iconSvgEl, templateItem) {
-    if (!btn || !templateItem || typeof window.getComputedStyle !== 'function') return;
-    try {
-      const cs = window.getComputedStyle(templateItem);
-      if (cs) {
-        if (cs.paddingTop) btn.style.paddingTop = cs.paddingTop;
-        if (cs.paddingRight) btn.style.paddingRight = cs.paddingRight;
-        if (cs.paddingBottom) btn.style.paddingBottom = cs.paddingBottom;
-        if (cs.paddingLeft) btn.style.paddingLeft = cs.paddingLeft;
-        if (cs.minHeight && cs.minHeight !== '0px') btn.style.minHeight = cs.minHeight;
-        const hPx = parseFloat(cs.height);
-        if (Number.isFinite(hPx) && hPx >= 28 && hPx <= 56) btn.style.height = `${Math.round(hPx)}px`;
-        if (cs.borderRadius) btn.style.borderRadius = cs.borderRadius;
-        if (cs.marginTop) btn.style.marginTop = cs.marginTop;
-        if (cs.marginBottom) btn.style.marginBottom = cs.marginBottom;
-        if (cs.columnGap && cs.columnGap !== 'normal' && parseFloat(cs.columnGap) > 0) {
-          btn.style.gap = cs.columnGap;
-        }
-      }
-
-      const templateIcon = templateItem.querySelector?.(
-        'svg, mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded, [aria-hidden="true"]'
-      );
-      const templateLabel =
-        Array.from(templateItem.querySelectorAll?.('span, div, p') || []).find((el) => {
-          if (templateIcon && (el === templateIcon || templateIcon.contains?.(el) || el.contains?.(templateIcon))) {
-            return false;
-          }
-          return (el.textContent || '').trim().length > 0;
-        }) || templateItem;
-
-      const lcs = window.getComputedStyle(templateLabel);
-      if (lcs) {
-        if (lcs.fontFamily) btn.style.fontFamily = lcs.fontFamily;
-        if (lcs.fontSize) btn.style.fontSize = lcs.fontSize;
-        if (lcs.fontWeight) btn.style.fontWeight = lcs.fontWeight;
-        if (lcs.lineHeight) btn.style.lineHeight = lcs.lineHeight;
-        if (lcs.letterSpacing) btn.style.letterSpacing = lcs.letterSpacing;
-        if (lcs.color) btn.style.color = lcs.color;
-      }
-
-      if (templateIcon && iconSvgEl) {
-        const ics = window.getComputedStyle(templateIcon);
-        const itemRect = templateItem.getBoundingClientRect?.();
-        const iconRect = templateIcon.getBoundingClientRect?.();
-        const labelRect = templateLabel !== templateItem ? templateLabel.getBoundingClientRect?.() : null;
-
-        const measuredSize =
-          (iconRect && iconRect.width >= 14 && iconRect.width <= 24 ? Math.round(iconRect.width) : 0) ||
-          Math.round(parseFloat(ics?.fontSize) || 18);
-        const iconSize = Math.max(16, Math.min(20, measuredSize || 18));
-        iconSvgEl.setAttribute('width', String(iconSize));
-        iconSvgEl.setAttribute('height', String(iconSize));
-        iconSvgEl.style.width = `${iconSize}px`;
-        iconSvgEl.style.height = `${iconSize}px`;
-        iconSvgEl.style.flex = `0 0 ${iconSize}px`;
-        if (ics?.color) iconSvgEl.style.color = ics.color;
-
-        if (itemRect && iconRect && itemRect.width > 0 && iconRect.width > 0) {
-          const leftPad = Math.round(iconRect.left - itemRect.left);
-          if (leftPad >= 4 && leftPad <= 28) {
-            btn.style.paddingLeft = `${leftPad}px`;
-          }
-          if (labelRect && labelRect.width > 0 && labelRect.left > iconRect.right) {
-            const exactGap = Math.round(labelRect.left - iconRect.right);
-            if (exactGap >= 6 && exactGap <= 20) {
-              btn.style.gap = `${exactGap}px`;
-            }
-          }
-        }
-      }
-    } catch {
-      // keep clean CSS defaults
-    }
-  }
+  const MENU_NOTEBOOK_RE = /(?:add to notebook|move to notebook|remove from notebook|添加到笔记本|移至笔记本|从笔记本中?移除)/i;
 
   function buildNativeProjectMenuRow(id, labelText, iconSvgEl, { withSubmenuArrow = false, templateItem = null } = {}) {
+    if (templateItem && typeof templateItem.cloneNode === 'function') {
+      const btn = templateItem.cloneNode(true);
+      btn.id = id;
+      btn.classList?.add?.('gxu-cloned-menu-item');
+      btn.removeAttribute?.('data-test-id');
+      btn.removeAttribute?.('jslog');
+      btn.removeAttribute?.('aria-describedby');
+      btn.removeAttribute?.('aria-labelledby');
+      btn.removeAttribute?.('data-gxu-nb-hidden');
+      btn.setAttribute('aria-label', labelText);
+      if (withSubmenuArrow) {
+        btn.setAttribute('aria-haspopup', 'menu');
+      }
+
+      // 1. Replace icon in-place while preserving exact native icon size (1em matches Luminous/Google Symbols 20px)
+      const origSvg = btn.querySelector?.('svg');
+      const origIconHost = btn.querySelector?.('mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded, [aria-hidden="true"]');
+      if (origSvg && origSvg.parentElement) {
+        const cls = origSvg.getAttribute?.('class');
+        if (cls) iconSvgEl.setAttribute('class', cls);
+        iconSvgEl.setAttribute('width', '20');
+        iconSvgEl.setAttribute('height', '20');
+        iconSvgEl.style.width = '1em';
+        iconSvgEl.style.height = '1em';
+        iconSvgEl.style.display = 'block';
+        iconSvgEl.style.color = 'currentColor';
+        origSvg.parentElement.replaceChild(iconSvgEl, origSvg);
+      } else if (origIconHost) {
+        origIconHost.removeAttribute?.('fonticon');
+        origIconHost.removeAttribute?.('data-mat-icon-name');
+        clearChildren(origIconHost);
+        iconSvgEl.setAttribute('width', '20');
+        iconSvgEl.setAttribute('height', '20');
+        iconSvgEl.style.width = '1em';
+        iconSvgEl.style.height = '1em';
+        iconSvgEl.style.display = 'block';
+        iconSvgEl.style.color = 'currentColor';
+        origIconHost.appendChild(iconSvgEl);
+      }
+
+      // 2. Replace visible label text node in-place (preserving exact native font-size/weight/color)
+      const labelEl = btn.querySelector?.('.mat-mdc-menu-item-text, .mdc-list-item__primary-text');
+      if (labelEl) {
+        labelEl.textContent = labelText;
+      } else if (typeof document.createTreeWalker === 'function') {
+        const walker = document.createTreeWalker(btn, 4);
+        const textNodes = [];
+        while (walker.nextNode()) {
+          const n = walker.currentNode;
+          if (n.parentElement?.closest?.('svg, mat-icon, [aria-hidden="true"]')) continue;
+          if ((n.textContent || '').trim()) textNodes.push(n);
+        }
+        if (textNodes.length > 0) {
+          textNodes[0].textContent = labelText;
+          for (let i = 1; i < textNodes.length; i++) textNodes[i].textContent = '';
+        } else {
+          btn.appendChild(h('span', { className: 'gxu-native-menu-label', textContent: labelText }));
+        }
+      } else {
+        const textChild = Array.from(btn.children || []).find(
+          (c) => c !== iconSvgEl && !c.contains?.(iconSvgEl) && (c.textContent || '').trim().length > 0
+        );
+        if (textChild) {
+          textChild.textContent = labelText;
+        } else {
+          btn.appendChild(h('span', { className: 'gxu-native-menu-label', textContent: labelText }));
+        }
+      }
+
+      if (withSubmenuArrow) {
+        const rowHost = btn.querySelector?.('[data-base-ui-tooltip-trigger]') || btn.firstElementChild || btn;
+        rowHost.appendChild(
+          h('span', { className: 'gxu-submenu-arrow', 'aria-hidden': 'true' }, [
+            makeLumiUiSvg('chevron_right', 14),
+          ])
+        );
+      }
+      return btn;
+    }
+
+    // Fallback if no native template item exists
     const children = [
       iconSvgEl,
       h('span', { className: 'gxu-native-menu-label', textContent: labelText }),
@@ -6111,6 +6212,7 @@
       'div',
       {
         id,
+        className: 'gxu-menu-project-fallback',
         role: 'menuitem',
         tabindex: '0',
         'aria-label': labelText,
@@ -6119,9 +6221,6 @@
     );
     if (withSubmenuArrow) {
       btn.setAttribute('aria-haspopup', 'menu');
-    }
-    if (templateItem) {
-      mirrorNativeMenuRowStyle(btn, iconSvgEl, templateItem);
     }
     return btn;
   }
@@ -6133,8 +6232,23 @@
     const menus = Array.from(
       document.querySelectorAll?.('[role="menu"], .mat-mdc-menu-panel, .mat-menu-panel') || []
     );
+    const replaceNb = isReplaceNotebooksEnabled();
     for (const menu of menus) {
       const container = menu.querySelector?.('.mat-mdc-menu-content, .mat-menu-content') || menu;
+      const existingItems = Array.from(container.children || []);
+
+      // Hide/show native "Add to notebook" item according to Replace Notebooks setting
+      for (const el of existingItems) {
+        if (el.id === 'gxu-menu-project-item' || el.id === 'gxu-menu-project-remove') continue;
+        if (MENU_NOTEBOOK_RE.test(menuItemLabel(el))) {
+          if (replaceNb) {
+            setAttrIfChanged(el, 'data-gxu-nb-hidden', 'true');
+          } else {
+            el.removeAttribute?.('data-gxu-nb-hidden');
+          }
+        }
+      }
+
       if (container.querySelector?.('#gxu-menu-project-item')) continue;
 
       let convInfo = null;
@@ -6145,10 +6259,16 @@
       }
       if (!convInfo) continue;
 
-      const existingItems = Array.from(container.children || []);
       const deleteItem = existingItems.find((el) => MENU_DELETE_RE.test(menuItemLabel(el)));
+      const notebookItem = existingItems.find((el) => MENU_NOTEBOOK_RE.test(menuItemLabel(el)));
       const templateItem =
-        existingItems.find((el) => el !== deleteItem && !MENU_DELETE_RE.test(menuItemLabel(el)) && menuItemLabel(el)) ||
+        existingItems.find(
+          (el) =>
+            el !== deleteItem &&
+            el !== notebookItem &&
+            !MENU_DELETE_RE.test(menuItemLabel(el)) &&
+            menuItemLabel(el).length > 0
+        ) ||
         existingItems[0] ||
         null;
 
@@ -6157,7 +6277,7 @@
       const itemBtn = buildNativeProjectMenuRow(
         'gxu-menu-project-item',
         label,
-        makeProjectIconSvg('folder', 'currentColor', 18),
+        makeProjectIconSvg('folder', 'currentColor', 16),
         { withSubmenuArrow: true, templateItem }
       );
 
@@ -6188,8 +6308,9 @@
         sibling.addEventListener?.('mouseenter', () => scheduleProjectSubmenuClose(80));
       }
 
-      if (deleteItem) {
-        container.insertBefore(itemBtn, deleteItem);
+      const insertBeforeTarget = deleteItem || null;
+      if (insertBeforeTarget) {
+        container.insertBefore(itemBtn, insertBeforeTarget);
       } else {
         container.appendChild(itemBtn);
       }
@@ -6199,7 +6320,7 @@
         const removeItem = buildNativeProjectMenuRow(
           'gxu-menu-project-remove',
           removeLabel,
-          makeLumiUiSvg('undo', 18),
+          makeLumiUiSvg('undo', 16),
           { templateItem }
         );
         removeItem.addEventListener('mouseenter', () => scheduleProjectSubmenuClose(80));
@@ -6210,8 +6331,8 @@
           closeProjectPopups();
           closeActiveMenuOverlay();
         });
-        if (deleteItem) {
-          container.insertBefore(removeItem, deleteItem);
+        if (insertBeforeTarget) {
+          container.insertBefore(removeItem, insertBeforeTarget);
         } else {
           container.appendChild(removeItem);
         }
