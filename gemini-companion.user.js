@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.0.1
+// @version      2.0.2
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -1448,7 +1448,7 @@
         color: var(--gxu-accent-high);
       }
 
-      /* Injected Native 3-Dot Conversation Menu Items (Single-Line Guaranteed) */
+      /* Injected Native 3-Dot Conversation Menu Items (Single-Line, Pixel-Matched to Native Siblings) */
       #gxu-menu-project-item,
       #gxu-menu-project-remove {
         display: flex !important;
@@ -1456,22 +1456,23 @@
         align-items: center !important;
         flex-wrap: nowrap !important;
         white-space: nowrap !important;
-        gap: 12px !important;
+        gap: 10px;
         width: 100% !important;
         min-height: 36px;
         padding: 8px 12px;
-        border-radius: 20px;
+        border-radius: 12px;
         border: none;
         background: transparent;
         color: var(--gxu-text-primary);
         font-family: var(--gxu-font);
-        font-size: 15px;
+        font-size: 14px;
         font-weight: 400;
         line-height: 20px;
         cursor: pointer;
         box-sizing: border-box !important;
         text-align: left;
         user-select: none;
+        transition: background-color 120ms ease;
       }
 
       #gxu-menu-project-item:hover,
@@ -1481,8 +1482,10 @@
 
       #gxu-menu-project-item > svg,
       #gxu-menu-project-remove > svg {
-        flex: 0 0 20px !important;
-        color: var(--gxu-text-secondary);
+        width: 18px;
+        height: 18px;
+        flex: 0 0 18px;
+        color: currentColor;
       }
 
       .gxu-native-menu-label {
@@ -1498,7 +1501,8 @@
         padding-left: 4px;
         display: inline-flex !important;
         align-items: center !important;
-        color: var(--gxu-text-secondary);
+        color: currentColor;
+        opacity: 0.72;
         flex: 0 0 auto !important;
         pointer-events: none;
       }
@@ -1548,25 +1552,27 @@
         background: transparent;
         color: var(--gxu-text-primary);
         font-family: var(--gxu-font);
-        font-size: 14.5px;
+        font-size: 14px;
         line-height: 20px;
         font-weight: 400;
         min-height: 36px;
         width: 100%;
         padding: 8px 12px;
-        border-radius: 20px;
+        border-radius: 12px;
         cursor: pointer;
         display: flex;
         align-items: center;
-        gap: 12px;
+        gap: 10px;
         text-align: left;
         box-sizing: border-box;
         transition: background-color 120ms ease;
       }
 
       .gxu-fm-item svg {
-        flex: 0 0 20px;
-        color: var(--gxu-text-secondary);
+        width: 18px;
+        height: 18px;
+        flex: 0 0 18px;
+        color: currentColor;
       }
 
       .gxu-fm-item:hover {
@@ -5855,16 +5861,62 @@
       'aside[data-test-id="side-nav"], sidenav-island-host, .sidenav-island-root, bard-sidenav, side-navigation-v2'
     );
     if (!sideNav) return null;
-    const sections = Array.from(sideNav.querySelectorAll?.('nav section, section, [data-test-id*="notebook"]') || []);
+
+    const isContainerTooBroad = (el) => {
+      if (!el || el === sideNav || el === document.body) return true;
+      if (el === projectsSectionEl || projectsSectionEl?.contains?.(el) || el.contains?.(projectsSectionEl)) {
+        return true;
+      }
+      if (el.querySelector?.('[data-test-id="conversation"]')) return true;
+      const txt = (el.textContent || '').trim();
+      // Reject wrappers that also contain top navigation ("New chat") or the conversations list ("All")
+      if (/\bnew chat\b|发起新对话|新对话/i.test(txt)) return true;
+      const headings = Array.from(el.querySelectorAll?.('header, h2, h3, [role="heading"]') || []);
+      if (headings.some((hEl) => /^(?:all|chats|recent|全部|对话|近期)\b/i.test((hEl.textContent || '').trim()))) {
+        return true;
+      }
+      return false;
+    };
+
+    // 1. Fast path: semantic section / region / data-test-id
+    const sections = Array.from(
+      sideNav.querySelectorAll?.('nav section, section, [role="region"], [data-test-id*="notebook"]') || []
+    );
     for (const sec of sections) {
-      if (sec === projectsSectionEl || projectsSectionEl?.contains?.(sec)) continue;
-      if (sec.querySelector?.('[data-test-id="conversation"], a[href*="/app/"]')) continue;
+      if (isContainerTooBroad(sec)) continue;
       const headText = (sec.querySelector?.('header, h2, h3, [role="heading"], button, span, div')?.textContent || sec.textContent || '').trim();
       if (/^(?:notebooks|笔记本)\b/i.test(headText) || /\bnew notebook\b|新建笔记本/i.test(sec.textContent || '')) {
         return sec;
       }
     }
-    return null;
+
+    // 2. Fallback: locate the "Notebooks" heading or "+ New notebook" button in any div/React wrapper and walk up
+    const candidates = Array.from(sideNav.querySelectorAll?.('h2, h3, header, [role="heading"], button, a, span, div') || []);
+    let anchorEl = null;
+    for (const el of candidates) {
+      if (el === projectsSectionEl || projectsSectionEl?.contains?.(el)) continue;
+      if (el.children && el.children.length > 2) continue;
+      const t = (el.textContent || '').trim();
+      if (/^(?:notebooks|笔记本)$/i.test(t) || /^(?:\+\s*)?(?:new notebook|新建笔记本)$/i.test(t)) {
+        anchorEl = el;
+        break;
+      }
+    }
+    if (!anchorEl) return null;
+
+    let best = anchorEl;
+    let cur = anchorEl.parentElement;
+    for (let depth = 0; depth < 6 && cur && cur !== sideNav; depth++) {
+      if (isContainerTooBroad(cur)) break;
+      const txt = cur.textContent || '';
+      if (/\bnotebooks\b|笔记本/i.test(txt) && /\bnew notebook\b|新建笔记本/i.test(txt)) {
+        best = cur;
+      } else if (best === anchorEl) {
+        best = cur;
+      }
+      cur = cur.parentElement;
+    }
+    return best !== anchorEl ? best : anchorEl.parentElement;
   }
 
   function syncNotebooksReplacement() {
@@ -5967,7 +6019,83 @@
     return Boolean(lastSidebarMenuConv && Date.now() - lastSidebarMenuConv.at < 4000);
   }
 
-  function buildNativeProjectMenuRow(id, labelText, iconSvgEl, { withSubmenuArrow = false } = {}) {
+  function mirrorNativeMenuRowStyle(btn, iconSvgEl, templateItem) {
+    if (!btn || !templateItem || typeof window.getComputedStyle !== 'function') return;
+    try {
+      const cs = window.getComputedStyle(templateItem);
+      if (cs) {
+        if (cs.paddingTop) btn.style.paddingTop = cs.paddingTop;
+        if (cs.paddingRight) btn.style.paddingRight = cs.paddingRight;
+        if (cs.paddingBottom) btn.style.paddingBottom = cs.paddingBottom;
+        if (cs.paddingLeft) btn.style.paddingLeft = cs.paddingLeft;
+        if (cs.minHeight && cs.minHeight !== '0px') btn.style.minHeight = cs.minHeight;
+        const hPx = parseFloat(cs.height);
+        if (Number.isFinite(hPx) && hPx >= 28 && hPx <= 56) btn.style.height = `${Math.round(hPx)}px`;
+        if (cs.borderRadius) btn.style.borderRadius = cs.borderRadius;
+        if (cs.marginTop) btn.style.marginTop = cs.marginTop;
+        if (cs.marginBottom) btn.style.marginBottom = cs.marginBottom;
+        if (cs.columnGap && cs.columnGap !== 'normal' && parseFloat(cs.columnGap) > 0) {
+          btn.style.gap = cs.columnGap;
+        }
+      }
+
+      const templateIcon = templateItem.querySelector?.(
+        'svg, mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded, [aria-hidden="true"]'
+      );
+      const templateLabel =
+        Array.from(templateItem.querySelectorAll?.('span, div, p') || []).find((el) => {
+          if (templateIcon && (el === templateIcon || templateIcon.contains?.(el) || el.contains?.(templateIcon))) {
+            return false;
+          }
+          return (el.textContent || '').trim().length > 0;
+        }) || templateItem;
+
+      const lcs = window.getComputedStyle(templateLabel);
+      if (lcs) {
+        if (lcs.fontFamily) btn.style.fontFamily = lcs.fontFamily;
+        if (lcs.fontSize) btn.style.fontSize = lcs.fontSize;
+        if (lcs.fontWeight) btn.style.fontWeight = lcs.fontWeight;
+        if (lcs.lineHeight) btn.style.lineHeight = lcs.lineHeight;
+        if (lcs.letterSpacing) btn.style.letterSpacing = lcs.letterSpacing;
+        if (lcs.color) btn.style.color = lcs.color;
+      }
+
+      if (templateIcon && iconSvgEl) {
+        const ics = window.getComputedStyle(templateIcon);
+        const itemRect = templateItem.getBoundingClientRect?.();
+        const iconRect = templateIcon.getBoundingClientRect?.();
+        const labelRect = templateLabel !== templateItem ? templateLabel.getBoundingClientRect?.() : null;
+
+        const measuredSize =
+          (iconRect && iconRect.width >= 14 && iconRect.width <= 24 ? Math.round(iconRect.width) : 0) ||
+          Math.round(parseFloat(ics?.fontSize) || 18);
+        const iconSize = Math.max(16, Math.min(20, measuredSize || 18));
+        iconSvgEl.setAttribute('width', String(iconSize));
+        iconSvgEl.setAttribute('height', String(iconSize));
+        iconSvgEl.style.width = `${iconSize}px`;
+        iconSvgEl.style.height = `${iconSize}px`;
+        iconSvgEl.style.flex = `0 0 ${iconSize}px`;
+        if (ics?.color) iconSvgEl.style.color = ics.color;
+
+        if (itemRect && iconRect && itemRect.width > 0 && iconRect.width > 0) {
+          const leftPad = Math.round(iconRect.left - itemRect.left);
+          if (leftPad >= 4 && leftPad <= 28) {
+            btn.style.paddingLeft = `${leftPad}px`;
+          }
+          if (labelRect && labelRect.width > 0 && labelRect.left > iconRect.right) {
+            const exactGap = Math.round(labelRect.left - iconRect.right);
+            if (exactGap >= 6 && exactGap <= 20) {
+              btn.style.gap = `${exactGap}px`;
+            }
+          }
+        }
+      }
+    } catch {
+      // keep clean CSS defaults
+    }
+  }
+
+  function buildNativeProjectMenuRow(id, labelText, iconSvgEl, { withSubmenuArrow = false, templateItem = null } = {}) {
     const children = [
       iconSvgEl,
       h('span', { className: 'gxu-native-menu-label', textContent: labelText }),
@@ -5975,7 +6103,7 @@
     if (withSubmenuArrow) {
       children.push(
         h('span', { className: 'gxu-submenu-arrow', 'aria-hidden': 'true' }, [
-          makeLumiUiSvg('chevron_right', 16),
+          makeLumiUiSvg('chevron_right', 14),
         ])
       );
     }
@@ -5991,6 +6119,9 @@
     );
     if (withSubmenuArrow) {
       btn.setAttribute('aria-haspopup', 'menu');
+    }
+    if (templateItem) {
+      mirrorNativeMenuRowStyle(btn, iconSvgEl, templateItem);
     }
     return btn;
   }
@@ -6014,13 +6145,20 @@
       }
       if (!convInfo) continue;
 
+      const existingItems = Array.from(container.children || []);
+      const deleteItem = existingItems.find((el) => MENU_DELETE_RE.test(menuItemLabel(el)));
+      const templateItem =
+        existingItems.find((el) => el !== deleteItem && !MENU_DELETE_RE.test(menuItemLabel(el)) && menuItemLabel(el)) ||
+        existingItems[0] ||
+        null;
+
       const currentProj = findProjectByConversation(convInfo.convId);
       const label = uiText('Add to project', '添加到项目');
       const itemBtn = buildNativeProjectMenuRow(
         'gxu-menu-project-item',
         label,
-        makeProjectIconSvg('folder', 'currentColor', 20),
-        { withSubmenuArrow: true }
+        makeProjectIconSvg('folder', 'currentColor', 18),
+        { withSubmenuArrow: true, templateItem }
       );
 
       const openSubmenu = () => {
@@ -6046,12 +6184,10 @@
         openSubmenu();
       });
 
-      const existingItems = Array.from(container.children || []);
       for (const sibling of existingItems) {
         sibling.addEventListener?.('mouseenter', () => scheduleProjectSubmenuClose(80));
       }
 
-      const deleteItem = existingItems.find((el) => MENU_DELETE_RE.test(menuItemLabel(el)));
       if (deleteItem) {
         container.insertBefore(itemBtn, deleteItem);
       } else {
@@ -6063,7 +6199,8 @@
         const removeItem = buildNativeProjectMenuRow(
           'gxu-menu-project-remove',
           removeLabel,
-          makeLumiUiSvg('undo', 20)
+          makeLumiUiSvg('undo', 18),
+          { templateItem }
         );
         removeItem.addEventListener('mouseenter', () => scheduleProjectSubmenuClose(80));
         removeItem.addEventListener('click', (e) => {

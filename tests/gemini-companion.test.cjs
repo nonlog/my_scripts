@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.0.1 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.0.2 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.0\.1/);
-  assert.match(metaSource, /@version\s+2\.0\.1/);
+  assert.match(scriptSource, /@version\s+2\.0\.2/);
+  assert.match(metaSource, /@version\s+2\.0\.2/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -1696,4 +1696,50 @@ test('v2.0.1 deleteProject records tombstones so WebDAV merge never resurrects d
   const mergedStale = env.hookApi.mergeProjectStates(staleSnapshot, mergedLocal);
   assert.deepEqual(Array.from(mergedStale.projects, (p) => p.name), ['Windows']);
   assert.equal(mergedStale.projects[0].id, keepProj.id);
+});
+
+test('v2.0.2 Replace Notebooks hides div-wrapped Notebooks section even when notebook links use /app/ hrefs', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/app/d542274c7c5d40e8' });
+  const islandHost = env.document.createElement('sidenav-island-host');
+  islandHost._rect = { left: 0, top: 0, right: 280, bottom: 900, width: 280, height: 900 };
+  const scroller = env.document.createElement('div');
+
+  const topNav = env.document.createElement('div');
+  const newChatBtn = env.document.createElement('a');
+  newChatBtn.textContent = 'New chat';
+  topNav.appendChild(newChatBtn);
+
+  const nbDiv = env.document.createElement('div');
+  const nbTitle = env.document.createElement('span');
+  nbTitle.textContent = 'Notebooks';
+  const nbNew = env.document.createElement('button');
+  nbNew.textContent = 'New notebook';
+  const nbLink = env.document.createElement('a');
+  nbLink.setAttribute('href', '/app/nb_test_123');
+  nbLink.textContent = 'test';
+  nbDiv.appendChild(nbTitle);
+  nbDiv.appendChild(nbNew);
+  nbDiv.appendChild(nbLink);
+
+  const allSec = env.document.createElement('section');
+  const allHead = env.document.createElement('header');
+  allHead.textContent = 'All';
+  const convLink = env.document.createElement('a');
+  convLink.setAttribute('data-test-id', 'conversation');
+  convLink.setAttribute('href', '/app/d542274c7c5d40e8');
+  convLink.textContent = 'Chat 1';
+  allSec.appendChild(allHead);
+  allSec.appendChild(convLink);
+
+  scroller.appendChild(topNav);
+  scroller.appendChild(nbDiv);
+  scroller.appendChild(allSec);
+  islandHost.appendChild(scroller);
+  env.sidenav.replaceChildren(islandHost);
+
+  env.hookApi.mountProjectsSection();
+  assert.equal(env.hookApi.isReplaceNotebooksEnabled(), true);
+  assert.equal(nbDiv.getAttribute('data-gxu-nb-hidden'), 'true', 'hides div-wrapped Notebooks section');
+  assert.equal(topNav.getAttribute('data-gxu-nb-hidden'), null, 'never hides top New chat nav');
+  assert.equal(allSec.getAttribute('data-gxu-nb-hidden'), null, 'never hides All conversations section');
 });
