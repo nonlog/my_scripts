@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.0.5 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.0.6 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.0\.5/);
-  assert.match(metaSource, /@version\s+2\.0\.5/);
+  assert.match(scriptSource, /@version\s+2\.0\.6/);
+  assert.match(metaSource, /@version\s+2\.0\.6/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -1877,4 +1877,54 @@ test('v2.0.5 folds Library/Images/Customize into More popup and injects Connecto
   env.hookApi.setCompactTopNavEnabled(false);
   assert.equal(library.wrap.getAttribute('data-gxu-nav-folded'), null);
   assert.equal(env.document.getElementById('gxu-nav-connectors-item'), null);
+});
+
+test('v2.0.6 never mounts Projects above New chat during initial sidebar loading and keeps scroll layout intact', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/app' });
+  const aside = env.document.createElement('aside');
+  aside.setAttribute('data-test-id', 'side-nav');
+  aside._rect = { left: 0, top: 0, right: 260, bottom: 900, width: 260, height: 900 };
+
+  // During initial load: only the top-nav <section> (with New chat, Library, Daily brief, More) exists — no Notebooks or All yet.
+  const topNavSection = env.document.createElement('section');
+  const newChat = env.document.createElement('a');
+  newChat.setAttribute('href', '/app');
+  newChat.textContent = 'New chat';
+  const dailyBrief = env.document.createElement('a');
+  dailyBrief.setAttribute('href', '/daily-brief');
+  dailyBrief.textContent = 'Daily brief';
+  const moreBtn = env.document.createElement('button');
+  moreBtn.setAttribute('aria-label', 'More navigation options');
+  moreBtn.textContent = 'More';
+  topNavSection.appendChild(newChat);
+  topNavSection.appendChild(dailyBrief);
+  topNavSection.appendChild(moreBtn);
+  aside.appendChild(topNavSection);
+  env.sidenav.replaceChildren(aside);
+
+  const mountedEarly = env.hookApi.mountProjectsSection();
+  assert.equal(mountedEarly, false, 'must NOT mount before top-nav section while conversations are still loading');
+  const projEl = env.document.getElementById('gxu-projects-section');
+  assert.equal(projEl, null, 'detached while no valid anchor exists');
+  assert.equal(dailyBrief.getAttribute('data-gxu-nav-folded'), 'true', 'folds Daily brief into More');
+
+  // Now Conversations ("All") loads inside a scrollable body div
+  const scrollBody = env.document.createElement('div');
+  const convSection = env.document.createElement('section');
+  const allHeader = env.document.createElement('h2');
+  allHeader.textContent = 'All';
+  const convLink = env.document.createElement('a');
+  convLink.setAttribute('href', '/app/1234567890abcdef');
+  convLink.textContent = 'My chat';
+  convSection.appendChild(allHeader);
+  convSection.appendChild(convLink);
+  scrollBody.appendChild(convSection);
+  aside.appendChild(scrollBody);
+
+  const mountedLater = env.hookApi.mountProjectsSection();
+  assert.equal(mountedLater, true, 'mounts once real All section loads');
+  const mountedProj = env.document.getElementById('gxu-projects-section');
+  assert.ok(mountedProj);
+  assert.equal(mountedProj.parentElement, scrollBody, 'mounts inside scrollable body, NOT direct child of aside');
+  assert.equal(mountedProj.nextElementSibling, convSection, 'mounts directly before All section, below New chat');
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.0.5
+// @version      2.0.6
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -1079,6 +1079,7 @@
       .gxu-projects-section {
         display: flex;
         flex-direction: column;
+        flex: 0 0 auto;
         width: 100%;
         margin: 12px 0 4px;
         padding: 0;
@@ -5554,14 +5555,41 @@
     ensureProjectFloatingDOM();
   }
 
+  function isScrollContainerEl(el) {
+    if (!el || typeof getComputedStyle !== 'function') return false;
+    try {
+      const oy = getComputedStyle(el)?.overflowY || '';
+      return oy === 'auto' || oy === 'scroll' || oy === 'overlay';
+    } catch {
+      return false;
+    }
+  }
+
+  function containsTopNavItems(el) {
+    if (!el) return false;
+    const links = Array.from(el.querySelectorAll?.('a[href], button') || []);
+    for (const node of links) {
+      if (projectsSectionEl?.contains?.(node)) continue;
+      const href = (node.getAttribute?.('href') || '').trim();
+      if (href && /^\/(?:u\/\d+\/)?(?:app|library|images|scheduled|customize|daily-brief|brief|mystuff)(?:\/)?$/i.test(href)) {
+        return true;
+      }
+      const txt = (node.textContent || '').trim();
+      if (/^(?:new chat|发起新对话|新对话)$/i.test(txt)) return true;
+    }
+    return false;
+  }
+
   function getSectionMountUnit(sec, stopEl) {
     if (!sec) return null;
     let target = sec;
     for (let depth = 0; depth < 5; depth++) {
       const p = target.parentElement;
-      if (!p || p === stopEl || p.tagName?.toLowerCase() === 'nav') break;
+      if (!p || p === stopEl || p.tagName?.toLowerCase() === 'nav' || p.tagName?.toLowerCase() === 'aside') break;
+      // Never walk up out of a scrollable container or into a wrapper containing top-nav items!
+      if (isScrollContainerEl(p) || containsTopNavItems(p)) break;
       const nonInjectedChildren = Array.from(p.children || []).filter((c) => c !== projectsSectionEl);
-      if (nonInjectedChildren.length === 1 && p.parentElement && p.parentElement.tagName?.toLowerCase() !== 'nav') {
+      if (nonInjectedChildren.length === 1 && p.parentElement && p.parentElement.tagName?.toLowerCase() !== 'nav' && p.parentElement.tagName?.toLowerCase() !== 'aside') {
         target = p;
       } else {
         break;
@@ -5596,25 +5624,62 @@
 
   function findNativeConversationsSection(sideNav, nbSec) {
     if (!sideNav) return null;
+    const isValidConvContainer = (el) => {
+      if (!el || el === sideNav || el === document.body) return false;
+      if (el === projectsSectionEl || projectsSectionEl?.contains?.(el) || el.contains?.(projectsSectionEl)) return false;
+      if (el === nbSec || (nbSec && el.contains?.(nbSec))) return false;
+      if (isInsideMainChatPane(el)) return false;
+      if (containsTopNavItems(el)) return false;
+      return true;
+    };
+
     const convNodes = Array.from(
-      sideNav.querySelectorAll?.('[data-test-id="conversation"], section a[href*="/app/"]') || []
-    ).filter((el) => !projectsSectionEl?.contains?.(el) && !isInsideMainChatPane(el));
+      sideNav.querySelectorAll?.('[data-test-id="conversation"], a[href*="/app/"]') || []
+    ).filter((el) => {
+      if (projectsSectionEl?.contains?.(el) || isInsideMainChatPane(el)) return false;
+      const href = (el.getAttribute?.('href') || '').trim();
+      // Exclude "New chat" link (/app or /u/N/app without conversation ID)
+      if (href && /^\/(?:u\/\d+\/)?app\/?$/i.test(href)) return false;
+      return true;
+    });
+
     for (const el of convNodes) {
       const sec = el.closest?.('section');
-      if (sec && sec !== projectsSectionEl && !projectsSectionEl?.contains?.(sec) && sec !== nbSec && !isInsideMainChatPane(sec)) {
+      if (sec && isValidConvContainer(sec)) {
         return sec;
       }
     }
-    const sections = Array.from(sideNav.querySelectorAll?.('section') || []).filter(
-      (s) => s !== projectsSectionEl && !projectsSectionEl?.contains?.(s) && s !== nbSec && !isInsideMainChatPane(s)
-    );
+
+    const sections = Array.from(sideNav.querySelectorAll?.('section') || []).filter((s) => isValidConvContainer(s));
     for (const sec of sections) {
       const headText = (sec.querySelector?.('header, h2, h3, [role="heading"], button, span')?.textContent || '').trim();
       if (/^(?:all|chats|recent|全部|对话|近期)(?:\b|keyboard_arrow|expand_|arrow_drop|filter_alt|$)/i.test(headText)) {
         return sec;
       }
     }
-    return sections[sections.length - 1] || null;
+
+    // Fallback when Conversations ("All") is in a div rather than its own <section> (e.g. single outer section/nav):
+    // locate the "All"/"Chats"/"Recent" heading and walk up strictly while not broad and not a scroll container.
+    const headings = Array.from(sideNav.querySelectorAll?.('header, h2, h3, [role="heading"], button, span, div') || []);
+    for (const hEl of headings) {
+      if (hEl === projectsSectionEl || projectsSectionEl?.contains?.(hEl) || isInsideMainChatPane(hEl)) continue;
+      if (hEl.children && hEl.children.length > 2) continue;
+      const t = (hEl.textContent || '').trim();
+      if (/^(?:all|chats|recent|全部|对话|近期)(?:\b|keyboard_arrow|expand_|arrow_drop|filter_alt|$)/i.test(t)) {
+        let best = hEl;
+        let cur = hEl.parentElement;
+        for (let d = 0; d < 5 && cur && cur !== sideNav; d++) {
+          if (!isValidConvContainer(cur) || isScrollContainerEl(cur)) break;
+          best = cur;
+          cur = cur.parentElement;
+        }
+        if (best && isValidConvContainer(best)) return best;
+      }
+    }
+
+    // Never blindly return sections[sections.length - 1] (during initial page load that is the top-nav section
+    // containing "New chat", which mounts Projects above New chat and breaks sidebar flex/scroll!).
+    return null;
   }
 
   function findProjectsMountAnchor() {
@@ -5631,18 +5696,24 @@
       const convSection = findNativeConversationsSection(reactSideNav, nbSec);
       const replaceNb = isReplaceNotebooksEnabled();
 
+      const safeAnchor = (parent, before) => {
+        if (!parent || !reactSideNav.contains?.(parent)) return null;
+        if (before && containsTopNavItems(before)) return null;
+        // Never insert as a direct child of the outer <aside> shell (breaks 3-row flex/scroll layout!)
+        if (parent === reactSideNav && parent.tagName?.toLowerCase() === 'aside') return null;
+        return { parent, before, collapsed };
+      };
+
       if (replaceNb && nbSec && reactSideNav.contains?.(nbSec)) {
         const nbUnit = getSectionMountUnit(nbSec, reactSideNav);
-        if (nbUnit && nbUnit.parentElement && reactSideNav.contains?.(nbUnit.parentElement)) {
-          return { parent: nbUnit.parentElement, before: nbUnit, collapsed };
-        }
+        const a = nbUnit && safeAnchor(nbUnit.parentElement, nbUnit);
+        if (a) return a;
       }
 
       if (convSection && reactSideNav.contains?.(convSection)) {
         const convUnit = getSectionMountUnit(convSection, reactSideNav);
-        if (convUnit && convUnit.parentElement && reactSideNav.contains?.(convUnit.parentElement)) {
-          return { parent: convUnit.parentElement, before: convUnit, collapsed };
-        }
+        const a = convUnit && safeAnchor(convUnit.parentElement, convUnit);
+        if (a) return a;
       }
 
       if (nbSec && reactSideNav.contains?.(nbSec)) {
@@ -5650,9 +5721,11 @@
         if (nbUnit && nbUnit.parentElement && reactSideNav.contains?.(nbUnit.parentElement)) {
           let afterNb = nbUnit.nextElementSibling;
           if (afterNb === projectsSectionEl) {
-            return { parent: nbUnit.parentElement, before: projectsSectionEl.nextElementSibling || null, collapsed };
+            const a = safeAnchor(nbUnit.parentElement, projectsSectionEl.nextElementSibling || null);
+            if (a) return a;
           }
-          return { parent: nbUnit.parentElement, before: replaceNb ? nbUnit : (afterNb || null), collapsed };
+          const a = safeAnchor(nbUnit.parentElement, replaceNb ? nbUnit : (afterNb || null));
+          if (a) return a;
         }
       }
       // Never fall through to Angular / main-pane selectors while React sidenav-island-host is present
@@ -6060,7 +6133,7 @@
   // Compact Top Sidebar Nav (fold Library/Images/Customize into More + Connectors)
   // ---------------------------------------------------------------------------
 
-  const TOP_NAV_FOLD_PATH_RE = /^\/(?:u\/\d+\/)?(?:library|images|customize|mystuff|videos|labs|gems\/view)(?:\/)?$/i;
+  const TOP_NAV_FOLD_PATH_RE = /^\/(?:u\/\d+\/)?(?:library|images|customize|daily-brief|daily_brief|brief|mystuff|videos|labs|gems\/view)(?:\/)?$/i;
   const TOP_NAV_SCHEDULED_PATH_RE = /^\/(?:u\/\d+\/)?scheduled(?:\/)?$/i;
   const TOP_NAV_CONNECTORS_PATH_RE = /^\/(?:u\/\d+\/)?customize\/connectors(?:\/|$)/i;
   let foldedTopNavItems = [];
@@ -6363,6 +6436,13 @@
     const anchor = findProjectsMountAnchor();
     if (!anchor) {
       setAttrIfChanged(projectsSectionEl, 'data-hidden', 'true');
+      if (projectsSectionEl?.parentElement) {
+        try {
+          projectsSectionEl.remove();
+        } catch {
+          // Ignore
+        }
+      }
       return false;
     }
 
