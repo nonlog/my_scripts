@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.0.4
-// @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
+// @version      2.0.5
+// @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
 // @supportURL   https://github.com/nonlog/my_scripts/issues
@@ -30,6 +30,7 @@
     'gxu-project-picker',
     'gxu-project-modal',
     'gxu-project-actions-menu',
+    'gxu-nav-connectors-item',
   ]) {
     document.getElementById(staleId)?.remove?.();
   }
@@ -74,6 +75,7 @@
     language: 'gxu_ut_language_v1', // 'auto' | 'zh' | 'en'
     autoHigh: 'gxu_ut_auto_high_thinking_v1', // '1' | '0'
     replaceNotebooks: 'gxu_ut_replace_notebooks_v1', // '1' | '0'
+    compactTopNav: 'gxu_ut_compact_top_nav_v1', // '1' | '0'
     webdav: 'gxu_ut_webdav_cfg_v1',
     cachePrefix: 'gxu_ut_quota_cache_v1_',
     bookmarksPrefix: 'gxu_ut_bookmarks_v1_',
@@ -1409,8 +1411,13 @@
         opacity: 1;
       }
 
-      [data-gxu-nb-hidden="true"] {
+      [data-gxu-nb-hidden="true"],
+      [data-gxu-nav-folded="true"] {
         display: none !important;
+      }
+
+      #gxu-nav-connectors-item {
+        cursor: pointer;
       }
 
       .gxu-webdav-field {
@@ -5408,6 +5415,17 @@
       closeProjectPopups();
     });
 
+    const compactNavOn = isCompactTopNavEnabled();
+    const compactNavBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      makeProjectIconSvg('extension', 'currentColor', 20),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('Compact top menu + Connectors', '折叠顶部菜单 + 连接器') }),
+      compactNavOn ? h('span', { className: 'gxu-fm-check' }, [makeLumiUiSvg('check', 18)]) : null,
+    ]);
+    compactNavBtn.addEventListener('click', () => {
+      setCompactTopNavEnabled(!compactNavOn);
+      closeProjectPopups();
+    });
+
     const webdavCfg = loadWebDavConfig();
     const webdavBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
       makeProjectIconSvg('cloud', 'currentColor', 20),
@@ -5418,6 +5436,7 @@
     });
 
     projectActionsMenuEl.appendChild(replaceBtn);
+    projectActionsMenuEl.appendChild(compactNavBtn);
     projectActionsMenuEl.appendChild(webdavBtn);
     if (webdavCfg.enabled && webdavCfg.url) {
       const syncNowBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
@@ -6037,9 +6056,309 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Compact Top Sidebar Nav (fold Library/Images/Customize into More + Connectors)
+  // ---------------------------------------------------------------------------
+
+  const TOP_NAV_FOLD_PATH_RE = /^\/(?:u\/\d+\/)?(?:library|images|customize|mystuff|videos|labs|gems\/view)(?:\/)?$/i;
+  const TOP_NAV_SCHEDULED_PATH_RE = /^\/(?:u\/\d+\/)?scheduled(?:\/)?$/i;
+  const TOP_NAV_CONNECTORS_PATH_RE = /^\/(?:u\/\d+\/)?customize\/connectors(?:\/|$)/i;
+  let foldedTopNavItems = [];
+
+  function isCompactTopNavEnabled() {
+    const raw = safeGetStorage(STORAGE_KEYS.compactTopNav);
+    return raw !== '0';
+  }
+
+  function setCompactTopNavEnabled(enabled) {
+    safeSetStorage(STORAGE_KEYS.compactTopNav, enabled ? '1' : '0');
+    syncCompactTopNav();
+    syncMoreNavPopup();
+    mountProjectsSection();
+  }
+
+  function getNavRowContainer(el, navBoundary) {
+    if (!el) return null;
+    let cur = el;
+    for (let depth = 0; depth < 3; depth++) {
+      const p = cur.parentElement;
+      if (!p || p === navBoundary || p === document.body) break;
+      const siblingLinks = Array.from(p.children || []).filter(
+        (c) => c !== cur && (c.tagName === 'A' || c.tagName === 'BUTTON' || c.querySelector?.('a, button'))
+      );
+      if (siblingLinks.length === 0) {
+        cur = p;
+      } else {
+        break;
+      }
+    }
+    return cur;
+  }
+
+  function extractVisibleNavLabel(el) {
+    if (!el) return '';
+    if (typeof document.createTreeWalker === 'function') {
+      const walker = document.createTreeWalker(el, 4);
+      const parts = [];
+      while (walker.nextNode()) {
+        const n = walker.currentNode;
+        if (n.parentElement?.closest?.('svg, mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded, [aria-hidden="true"]')) {
+          continue;
+        }
+        const t = (n.textContent || '').trim();
+        if (t) parts.push(t);
+      }
+      if (parts.length > 0) return parts.join(' ').trim();
+    }
+    return stripMaterialIconLigatures(el.getAttribute?.('aria-label') || el.innerText || el.textContent || '').trim();
+  }
+
+  function replaceClonedItemIconAndLabel(clonedEl, labelText, iconNode) {
+    if (!clonedEl) return;
+    clonedEl.setAttribute('aria-label', labelText);
+
+    const origSvg = clonedEl.querySelector?.('svg');
+    const origIconHost = clonedEl.querySelector?.(
+      'mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded, [aria-hidden="true"]'
+    );
+    if (iconNode) {
+      if (origSvg && origSvg.parentElement) {
+        const cls = origSvg.getAttribute?.('class');
+        if (cls && iconNode.tagName?.toLowerCase() === 'svg') iconNode.setAttribute('class', cls);
+        origSvg.parentElement.insertBefore(iconNode, origSvg);
+        origSvg.remove();
+      } else if (origIconHost) {
+        if (iconNode.tagName?.toLowerCase() === 'svg') {
+          origIconHost.removeAttribute?.('fonticon');
+          origIconHost.removeAttribute?.('data-mat-icon-name');
+          clearChildren(origIconHost);
+          iconNode.style.width = '1em';
+          iconNode.style.height = '1em';
+          iconNode.style.display = 'block';
+          iconNode.style.color = 'currentColor';
+          origIconHost.appendChild(iconNode);
+        } else if (origIconHost.parentElement) {
+          origIconHost.parentElement.insertBefore(iconNode, origIconHost);
+          origIconHost.remove();
+        }
+      }
+    }
+
+    const labelEl = clonedEl.querySelector?.('.mat-mdc-menu-item-text, .mdc-list-item__primary-text');
+    if (labelEl) {
+      labelEl.textContent = labelText;
+    } else if (typeof document.createTreeWalker === 'function') {
+      const walker = document.createTreeWalker(clonedEl, 4);
+      const textNodes = [];
+      while (walker.nextNode()) {
+        const n = walker.currentNode;
+        if (n.parentElement?.closest?.('svg, mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded, [aria-hidden="true"]')) continue;
+        if ((n.textContent || '').trim()) textNodes.push(n);
+      }
+      if (textNodes.length > 0) {
+        textNodes[0].textContent = labelText;
+        for (let i = 1; i < textNodes.length; i++) textNodes[i].textContent = '';
+      }
+    }
+  }
+
+  function syncCompactTopNav() {
+    const enabled = isCompactTopNavEnabled();
+    const prevFolded = Array.from(document.querySelectorAll?.('[data-gxu-nav-folded="true"]') || []);
+    const existingConnRow =
+      document.querySelector?.('[data-gxu-connectors-row="true"]') ||
+      document.getElementById('gxu-nav-connectors-item');
+
+    const sideNav = getSideNavRoot();
+    if (!enabled || !sideNav) {
+      for (const el of prevFolded) el.removeAttribute?.('data-gxu-nav-folded');
+      existingConnRow?.remove?.();
+      foldedTopNavItems = [];
+      return;
+    }
+
+    const allLinks = Array.from(sideNav.querySelectorAll?.('a[href]') || []).filter(
+      (a) =>
+        a.id !== 'gxu-nav-connectors-item' &&
+        !a.closest?.('[data-gxu-connectors-row="true"]') &&
+        !projectsSectionEl?.contains?.(a) &&
+        !isInsideMainChatPane(a) &&
+        !a.closest?.('[role="menu"], [data-base-ui-portal]')
+    );
+
+    const scheduledLink = allLinks.find((a) => {
+      const href = a.getAttribute('href') || '';
+      try {
+        const p = new URL(href, ORIGIN).pathname;
+        return TOP_NAV_SCHEDULED_PATH_RE.test(p);
+      } catch {
+        return TOP_NAV_SCHEDULED_PATH_RE.test(href);
+      }
+    }) || null;
+
+    const moreBtn = Array.from(sideNav.querySelectorAll?.('button') || []).find((b) => {
+      if (projectsSectionEl?.contains?.(b) || isInsideMainChatPane(b)) return false;
+      const aria = (b.getAttribute('aria-label') || '').trim();
+      const txt = stripMaterialIconLigatures(b.innerText || b.textContent || '').trim();
+      return /more navigation|更多导航/i.test(aria) || /^(?:more|更多)$/i.test(txt);
+    }) || null;
+
+    // Only fold when we have a More button (or Scheduled link) in the sidebar top nav
+    if (!moreBtn && !scheduledLink) {
+      for (const el of prevFolded) el.removeAttribute?.('data-gxu-nav-folded');
+      existingConnRow?.remove?.();
+      foldedTopNavItems = [];
+      return;
+    }
+
+    const nextFolded = [];
+    const foldTargets = new Set();
+    for (const link of allLinks) {
+      const href = link.getAttribute('href') || '';
+      let pathname = href;
+      try {
+        pathname = new URL(href, ORIGIN).pathname;
+      } catch {
+        pathname = href;
+      }
+      if (!TOP_NAV_FOLD_PATH_RE.test(pathname) || TOP_NAV_CONNECTORS_PATH_RE.test(pathname)) continue;
+      const row = getNavRowContainer(link, sideNav) || link;
+      foldTargets.add(row);
+      const label = extractVisibleNavLabel(link);
+      const iconHost = link.querySelector?.('svg, mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded, [aria-hidden="true"]') || null;
+      nextFolded.push({
+        href,
+        pathname: pathname.replace(/^\/u\/\d+/i, '').toLowerCase(),
+        label: label || pathname.replace(/^\//, ''),
+        sourceEl: link,
+        iconHost,
+      });
+    }
+
+    foldedTopNavItems = nextFolded;
+
+    for (const el of prevFolded) {
+      if (!foldTargets.has(el)) el.removeAttribute?.('data-gxu-nav-folded');
+    }
+    for (const el of foldTargets) {
+      setAttrIfChanged(el, 'data-gxu-nav-folded', 'true');
+    }
+
+    // Inject custom "Connectors" row right after Scheduled (or right before More)
+    const schedRow = scheduledLink ? (getNavRowContainer(scheduledLink, sideNav) || scheduledLink) : null;
+    const moreRow = moreBtn ? (getNavRowContainer(moreBtn, sideNav) || moreBtn) : null;
+    const templateRow = schedRow || (nextFolded[0]?.sourceEl ? getNavRowContainer(nextFolded[0].sourceEl, sideNav) : null);
+    if (!templateRow || typeof templateRow.cloneNode !== 'function') return;
+
+    const connHref = `${getAccountPrefix(getAccountIndex())}/customize/connectors`;
+    const connLabel = uiText('Connectors', '连接器');
+    const isConnActive = TOP_NAV_CONNECTORS_PATH_RE.test(location.pathname || '');
+
+    let connRow = existingConnRow;
+    let connLink = connRow?.id === 'gxu-nav-connectors-item' ? connRow : connRow?.querySelector?.('#gxu-nav-connectors-item');
+    if (!connRow || !sideNav.contains?.(connRow) || !connLink) {
+      connRow?.remove?.();
+      connRow = templateRow.cloneNode(true);
+      connRow.setAttribute('data-gxu-connectors-row', 'true');
+      connRow.removeAttribute?.('data-gxu-nav-folded');
+      connLink = connRow.tagName === 'A' ? connRow : connRow.querySelector?.('a[href]') || connRow;
+      connLink.id = 'gxu-nav-connectors-item';
+      connLink.removeAttribute?.('data-gxu-nav-folded');
+      connLink.removeAttribute?.('data-test-id');
+      connLink.removeAttribute?.('jslog');
+      connLink.setAttribute('href', connHref);
+      const iconSvg = makeProjectIconSvg('extension', 'currentColor', 20);
+      iconSvg.style.width = '1em';
+      iconSvg.style.height = '1em';
+      iconSvg.style.display = 'block';
+      replaceClonedItemIconAndLabel(connLink, connLabel, iconSvg);
+      connLink.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const targetUrl = `${ORIGIN}${getAccountPrefix(getAccountIndex())}/customize/connectors`;
+        if (location.href !== targetUrl) {
+          location.assign(targetUrl);
+        }
+      });
+    } else {
+      setAttrIfChanged(connLink, 'href', connHref);
+    }
+    if (isConnActive) {
+      setAttrIfChanged(connLink, 'aria-current', 'page');
+    } else {
+      connLink.removeAttribute?.('aria-current');
+    }
+
+    try {
+      if (schedRow && schedRow.parentElement) {
+        const afterSched = schedRow.nextElementSibling;
+        if (connRow.parentElement !== schedRow.parentElement || afterSched !== connRow) {
+          schedRow.parentElement.insertBefore(connRow, afterSched);
+        }
+      } else if (moreRow && moreRow.parentElement) {
+        if (connRow.parentElement !== moreRow.parentElement || connRow.nextElementSibling !== moreRow) {
+          moreRow.parentElement.insertBefore(connRow, moreRow);
+        }
+      }
+    } catch {
+      // Ignore mid-reconciliation DOM errors
+    }
+  }
+
+  function syncMoreNavPopup() {
+    if (!isCompactTopNavEnabled() || foldedTopNavItems.length === 0) return;
+    const menus = Array.from(
+      document.querySelectorAll?.('[role="menu"], [data-base-ui-portal] [role="menu"], [data-base-ui-portal]') || []
+    );
+    for (const menu of menus) {
+      if (!menu || isOwnNode(menu)) continue;
+      const nativeMoreLink = menu.querySelector?.('a[href*="/videos"], a[href*="/labs"]');
+      if (!nativeMoreLink || !nativeMoreLink.parentElement) continue;
+
+      const listContainer = nativeMoreLink.parentElement;
+      const existingHrefs = new Set(
+        Array.from(listContainer.querySelectorAll?.('a[href]') || []).map((a) => {
+          try {
+            return new URL(a.getAttribute('href') || '', ORIGIN).pathname.replace(/^\/u\/\d+/i, '').toLowerCase();
+          } catch {
+            return (a.getAttribute('href') || '').toLowerCase();
+          }
+        })
+      );
+
+      for (const item of foldedTopNavItems) {
+        if (existingHrefs.has(item.pathname)) continue;
+        if (listContainer.querySelector?.(`[data-gxu-more-path="${item.pathname}"]`)) continue;
+        const cloned = nativeMoreLink.cloneNode(true);
+        cloned.setAttribute('data-gxu-more-folded', 'true');
+        cloned.setAttribute('data-gxu-more-path', item.pathname);
+        cloned.setAttribute('href', item.href);
+        cloned.removeAttribute?.('data-gxu-nav-folded');
+        cloned.removeAttribute?.('jslog');
+        const clonedIcon = item.iconHost ? item.iconHost.cloneNode(true) : null;
+        replaceClonedItemIconAndLabel(cloned, item.label, clonedIcon);
+        cloned.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
+          e.preventDefault();
+          e.stopPropagation();
+          closeActiveMenuOverlay();
+          if (item.sourceEl && item.sourceEl.isConnected) {
+            item.sourceEl.click();
+          } else {
+            location.assign(new URL(item.href, ORIGIN).href);
+          }
+        });
+        listContainer.insertBefore(cloned, nativeMoreLink);
+        existingHrefs.add(item.pathname);
+      }
+    }
+  }
+
   function mountProjectsSection() {
     createProjectsSectionDOM();
     ensureProjectStateLoaded();
+    syncCompactTopNav();
     syncNotebooksReplacement();
     const anchor = findProjectsMountAnchor();
     if (!anchor) {
@@ -6371,7 +6690,10 @@
       node.id === 'gxu-menu-export-md' ||
       node.id === 'gxu-menu-project-item' ||
       node.id === 'gxu-menu-project-remove' ||
+      node.id === 'gxu-nav-connectors-item' ||
+      node.getAttribute?.('data-gxu-connectors-row') === 'true' ||
       node.id === STYLE_ID ||
+      node.getAttribute?.('data-gxu-more-folded') === 'true' ||
       node.classList?.contains?.('gxu-conv-project-dot')
     ) {
       return true;
@@ -6468,6 +6790,7 @@
       syncTimeline();
       syncMenuExportItem();
       syncMenuProjectItem();
+      syncMoreNavPopup();
       checkGenerationTransition();
       if (!navigated) {
         ensureHighThinkingLevel();
@@ -6497,6 +6820,7 @@
       if (!hasExternalMutation(mutations)) return;
       syncMenuExportItem();
       syncMenuProjectItem();
+      syncMoreNavPopup();
       scheduleUISync();
     });
     observer.observe(document.documentElement, {
@@ -6664,6 +6988,10 @@
       mountProjectsSection,
       isReplaceNotebooksEnabled,
       setReplaceNotebooksEnabled,
+      isCompactTopNavEnabled,
+      setCompactTopNavEnabled,
+      syncCompactTopNav,
+      syncMoreNavPopup,
       openWebDavModal,
       openProjectsHeaderMenu,
       syncNativeConversationDots,

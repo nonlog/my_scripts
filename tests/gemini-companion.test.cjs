@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.0.4 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.0.5 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.0\.4/);
-  assert.match(metaSource, /@version\s+2\.0\.4/);
+  assert.match(scriptSource, /@version\s+2\.0\.5/);
+  assert.match(metaSource, /@version\s+2\.0\.5/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -1801,4 +1801,80 @@ test('v2.0.4 mounts Projects inside <main> -> <side-navigation-v2> -> <bard-side
   assert.equal(article.contains(projSec), false);
   assert.equal(nbOuter.getAttribute('data-gxu-nb-hidden'), 'true', 'hides Notebookskeyboard_arrow_down section wrapper');
   assert.equal(chatTurnSec.getAttribute('data-gxu-nb-hidden'), null, 'never hides chat turn mentioning new notebook');
+});
+
+test('v2.0.5 folds Library/Images/Customize into More popup and injects Connectors link after Scheduled', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/app' });
+  const islandHost = env.document.createElement('sidenav-island-host');
+  islandHost._rect = { left: 0, top: 0, right: 288, bottom: 746, width: 288, height: 746 };
+  const nav = env.document.createElement('nav');
+
+  const mkRow = (href, icon, label) => {
+    const wrap = env.document.createElement('div');
+    const a = env.document.createElement('a');
+    a.setAttribute('href', href);
+    const sp = env.document.createElement('span');
+    sp.className = 'google-symbols';
+    sp.setAttribute('aria-hidden', 'true');
+    sp.textContent = icon;
+    a.appendChild(sp);
+    a.appendChild(env.document.createTextNode(label));
+    wrap.appendChild(a);
+    return { wrap, a };
+  };
+
+  const newChat = mkRow('/app', 'gemini_chat', 'New chat');
+  const library = mkRow('/library', 'features', 'Library');
+  const images = mkRow('/images', 'image_create', 'Images');
+  const scheduled = mkRow('/scheduled', 'schedule', 'Scheduled');
+  const customize = mkRow('/customize', 'settings_alt', 'Customize');
+  const moreWrap = env.document.createElement('div');
+  const moreBtn = env.document.createElement('button');
+  moreBtn.setAttribute('aria-label', 'More navigation options');
+  moreBtn.textContent = 'More';
+  moreWrap.appendChild(moreBtn);
+
+  nav.appendChild(newChat.wrap);
+  nav.appendChild(library.wrap);
+  nav.appendChild(images.wrap);
+  nav.appendChild(scheduled.wrap);
+  nav.appendChild(customize.wrap);
+  nav.appendChild(moreWrap);
+  islandHost.appendChild(nav);
+  env.sidenav.replaceChildren(islandHost);
+
+  env.hookApi.mountProjectsSection();
+
+  assert.equal(env.hookApi.isCompactTopNavEnabled(), true);
+  assert.equal(newChat.wrap.getAttribute('data-gxu-nav-folded'), null, 'keeps New chat visible');
+  assert.equal(scheduled.wrap.getAttribute('data-gxu-nav-folded'), null, 'keeps Scheduled visible');
+  assert.equal(library.wrap.getAttribute('data-gxu-nav-folded'), 'true', 'folds Library row');
+  assert.equal(images.wrap.getAttribute('data-gxu-nav-folded'), 'true', 'folds Images row');
+  assert.equal(customize.wrap.getAttribute('data-gxu-nav-folded'), 'true', 'folds Customize row');
+
+  const conn = env.document.getElementById('gxu-nav-connectors-item');
+  assert.ok(conn, 'injects #gxu-nav-connectors-item');
+  assert.equal(conn.getAttribute('href'), '/customize/connectors');
+  assert.equal(scheduled.wrap.nextElementSibling, conn.parentElement, 'places Connectors row directly after Scheduled row');
+
+  // Simulate opening native More popup containing Videos & Labs
+  const portal = env.document.createElement('div');
+  portal.setAttribute('data-base-ui-portal', '');
+  const menu = env.document.createElement('div');
+  menu.setAttribute('role', 'menu');
+  const videos = mkRow('/videos', 'movie', 'Videos').a;
+  const labs = mkRow('/labs', 'google_labs', 'Labs').a;
+  menu.appendChild(videos);
+  menu.appendChild(labs);
+  portal.appendChild(menu);
+  env.document.body.appendChild(portal);
+
+  env.hookApi.syncMoreNavPopup();
+  const popupHrefs = Array.from(menu.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
+  assert.deepEqual(popupHrefs, ['/library', '/images', '/customize', '/videos', '/labs']);
+
+  // Disabling compact top nav restores native links and removes Connectors
+  env.hookApi.setCompactTopNavEnabled(false);
+  assert.equal(library.wrap.getAttribute('data-gxu-nav-folded'), null);
+  assert.equal(env.document.getElementById('gxu-nav-connectors-item'), null);
 });
