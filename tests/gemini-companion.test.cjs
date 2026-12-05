@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.0.3 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.0.4 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.0\.3/);
-  assert.match(metaSource, /@version\s+2\.0\.3/);
+  assert.match(scriptSource, /@version\s+2\.0\.4/);
+  assert.match(metaSource, /@version\s+2\.0\.4/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -1744,15 +1744,19 @@ test('v2.0.2 Replace Notebooks hides div-wrapped Notebooks section even when not
   assert.equal(allSec.getAttribute('data-gxu-nb-hidden'), null, 'never hides All conversations section');
 });
 
-test('v2.0.3 never mounts Projects inside <article> chat pane and hides Notebookskeyboard_arrow_down + Add to notebook', () => {
+test('v2.0.4 mounts Projects inside <main> -> <side-navigation-v2> -> <bard-sidenav> -> <sidenav-island-host> while never mounting inside <article> chat pane', () => {
   const env = createMiniDOM({ href: 'https://gemini.google.com/app/d542274c7c5d40e8' });
+  const outerMain = env.document.createElement('main');
+  const sideNavV2 = env.document.createElement('side-navigation-v2');
   const bardSidenav = env.document.createElement('bard-sidenav');
 
-  // Main chat pane inside bard-sidenav containing user message mentioning "new notebook"
+  // Main chat pane inside bard-sidenav-content -> article containing user message mentioning "new notebook"
+  const bardContent = env.document.createElement('bard-sidenav-content');
   const article = env.document.createElement('article');
   const chatTurnSec = env.document.createElement('section');
   chatTurnSec.textContent = '怎么还是有 new notebook, add to notebook';
   article.appendChild(chatTurnSec);
+  bardContent.appendChild(article);
 
   const islandHost = env.document.createElement('sidenav-island-host');
   islandHost._rect = { left: 0, top: 0, right: 288, bottom: 746, width: 288, height: 746 };
@@ -1783,12 +1787,16 @@ test('v2.0.3 never mounts Projects inside <article> chat pane and hides Notebook
   multiCol.appendChild(nbOuter);
   multiCol.appendChild(allOuter);
   islandHost.appendChild(multiCol);
-  bardSidenav.appendChild(article);
   bardSidenav.appendChild(islandHost);
-  env.sidenav.replaceChildren(bardSidenav);
+  sideNavV2.appendChild(bardSidenav);
+  sideNavV2.appendChild(bardContent);
+  outerMain.appendChild(sideNavV2);
+  env.sidenav.replaceChildren(outerMain);
 
   env.hookApi.mountProjectsSection();
   const projSec = env.document.getElementById('gxu-projects-section');
+  assert.ok(projSec, 'creates #gxu-projects-section');
+  assert.equal(projSec.getAttribute('data-hidden'), 'false', 'Projects is visible even when outer <main> wraps the entire app');
   assert.ok(islandHost.contains(projSec), 'Projects mounts inside sidenav-island-host, NEVER inside <article>');
   assert.equal(article.contains(projSec), false);
   assert.equal(nbOuter.getAttribute('data-gxu-nb-hidden'), 'true', 'hides Notebookskeyboard_arrow_down section wrapper');
