@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.0.6 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.0.7 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.0\.6/);
-  assert.match(metaSource, /@version\s+2\.0\.6/);
+  assert.match(scriptSource, /@version\s+2\.0\.7/);
+  assert.match(metaSource, /@version\s+2\.0\.7/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -1927,4 +1927,148 @@ test('v2.0.6 never mounts Projects above New chat during initial sidebar loading
   assert.ok(mountedProj);
   assert.equal(mountedProj.parentElement, scrollBody, 'mounts inside scrollable body, NOT direct child of aside');
   assert.equal(mountedProj.nextElementSibling, convSection, 'mounts directly before All section, below New chat');
+});
+
+test('v2.0.7 supports Angular lr26 bard-sidenav + overflow-container CSS grid + infinite-scroller without pushing avatar footer offscreen', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/app' });
+
+  // Build exact Angular lr26 sidebar DOM: bard-sidenav > side-navigation-content > div.sidenav-with-history-container.expanded > div.overflow-container
+  const sideContent = env.document.createElement('side-navigation-content');
+  const histWrap = env.document.createElement('div');
+  histWrap.className = 'sidenav-with-history-container expanded';
+  const overflowGrid = env.document.createElement('div');
+  overflowGrid.className = 'overflow-container';
+  overflowGrid.setAttribute('data-test-id', 'overflow-container');
+
+  // Grid row 1: top-action-list (New chat + hidden top-action-list-pinned)
+  const topActionList = env.document.createElement('div');
+  topActionList.className = 'top-action-list';
+  const mainNav = env.document.createElement('mat-nav-list');
+  const newChatItem = env.document.createElement('gem-nav-list-item');
+  newChatItem.setAttribute('data-test-id', 'new-chat-button');
+  const newChatLink = env.document.createElement('a');
+  newChatLink.setAttribute('href', '/app');
+  newChatLink.setAttribute('aria-label', 'New chat');
+  newChatLink.textContent = 'New chat';
+  newChatItem.appendChild(newChatLink);
+  mainNav.appendChild(newChatItem);
+  topActionList.appendChild(mainNav);
+
+  // Grid row 2: <infinite-scroller class="lr26-theme"> containing top-action-list-scrollable, Notebooks <expandable-section>, divider, All <expandable-section>
+  const scroller = env.document.createElement('infinite-scroller');
+  scroller.className = 'lr26-theme';
+  const scrollNav = env.document.createElement('mat-nav-list');
+  scrollNav.className = 'top-action-list-scrollable';
+  const mkGemNav = (href, label) => {
+    const item = env.document.createElement('gem-nav-list-item');
+    const a = env.document.createElement('a');
+    a.setAttribute('href', href);
+    a.setAttribute('aria-label', label);
+    const matIcon = env.document.createElement('mat-icon');
+    matIcon.className = 'lumi-symbols';
+    matIcon.setAttribute('aria-hidden', 'true');
+    a.appendChild(matIcon);
+    const sp = env.document.createElement('span');
+    sp.textContent = label;
+    a.appendChild(sp);
+    item.appendChild(a);
+    return item;
+  };
+  const libItem = mkGemNav('library', 'Library');
+  const imgItem = mkGemNav('/images', 'Images');
+  const schedItem = mkGemNav('/scheduled', 'Scheduled');
+  const briefItem = mkGemNav('/daily-brief', 'Daily brief');
+  const moreWrap = env.document.createElement('div');
+  const moreItem = env.document.createElement('gem-nav-list-item');
+  const moreBtn = env.document.createElement('button');
+  moreBtn.setAttribute('aria-label', 'More');
+  moreBtn.textContent = 'More';
+  moreItem.appendChild(moreBtn);
+  moreWrap.appendChild(moreItem);
+  scrollNav.appendChild(libItem);
+  scrollNav.appendChild(imgItem);
+  scrollNav.appendChild(schedItem);
+  scrollNav.appendChild(briefItem);
+  scrollNav.appendChild(moreWrap);
+  scroller.appendChild(scrollNav);
+
+  const nbExpand = env.document.createElement('expandable-section');
+  const nbContent = env.document.createElement('div');
+  nbContent.id = 'sidenav-section-content-notebooks';
+  nbContent.textContent = 'Notebooks';
+  nbExpand.appendChild(nbContent);
+  scroller.appendChild(nbExpand);
+
+  const divider = env.document.createElement('div');
+  divider.className = 'section-divider';
+  scroller.appendChild(divider);
+
+  const chatsExpand = env.document.createElement('expandable-section');
+  chatsExpand.setAttribute('data-test-id', 'chats-expandable-section');
+  const chatsContent = env.document.createElement('div');
+  chatsContent.id = 'sidenav-section-content-chats';
+  chatsContent.textContent = 'All';
+  chatsExpand.appendChild(chatsContent);
+  scroller.appendChild(chatsExpand);
+
+  // Grid row 3: avatar footer
+  const footerList = env.document.createElement('mat-action-list');
+  const avatarFooter = env.document.createElement('sidenav-mavatar-footer');
+  footerList.appendChild(avatarFooter);
+
+  overflowGrid.appendChild(topActionList);
+  overflowGrid.appendChild(scroller);
+  overflowGrid.appendChild(footerList);
+  histWrap.appendChild(overflowGrid);
+  sideContent.appendChild(histWrap);
+  env.sidenav.replaceChildren(sideContent);
+
+  const mounted = env.hookApi.mountProjectsSection();
+  assert.equal(mounted, true);
+
+  // 1. overflow-container still has EXACTLY its 3 native grid children (Projects NEVER injected into overflow-container!)
+  assert.equal(overflowGrid.children.length, 3, 'keeps 3-row CSS grid intact so avatar footer stays visible');
+  assert.equal(overflowGrid.children[0], topActionList);
+  assert.equal(overflowGrid.children[1], scroller);
+  assert.equal(overflowGrid.children[2], footerList);
+
+  // 2. Projects is mounted inside <infinite-scroller> right before Notebooks/All, below top-action-list-scrollable
+  const proj = env.document.getElementById('gxu-projects-section');
+  assert.ok(proj);
+  assert.equal(proj.parentElement, scroller, 'mounts inside scrollable infinite-scroller');
+  assert.equal(nbExpand.getAttribute('data-gxu-nb-hidden'), 'true', 'hides Angular lr26 Notebooks expandable-section');
+  assert.equal(divider.getAttribute('data-gxu-nb-hidden'), 'true', 'hides trailing section-divider');
+
+  // 3. Compact top nav folds relative "library", "/images", and "/daily-brief" while keeping Scheduled + Connectors + More
+  assert.equal(libItem.getAttribute('data-gxu-nav-folded'), 'true', 'folds relative href="library"');
+  assert.equal(imgItem.getAttribute('data-gxu-nav-folded'), 'true', 'folds /images');
+  assert.equal(briefItem.getAttribute('data-gxu-nav-folded'), 'true', 'folds /daily-brief');
+  assert.equal(schedItem.getAttribute('data-gxu-nav-folded'), null, 'keeps Scheduled visible');
+  const conn = env.document.getElementById('gxu-nav-connectors-item');
+  assert.ok(conn, 'injects Connectors inside Angular lr26 top-action-list-scrollable');
+  assert.equal(conn.getAttribute('href'), '/u/1/customize/connectors');
+
+  // 4. Angular lr26 <gem-menu role="menu"> clones full <gem-menu-item> rows into <gem-menu> (not inside Labs <a>)
+  const gemMenu = env.document.createElement('gem-menu');
+  gemMenu.setAttribute('role', 'menu');
+  const mkGemMenuItem = (href, label, active = false) => {
+    const gmi = env.document.createElement('gem-menu-item');
+    if (active) gmi.className = 'overflow-menu-item active';
+    gmi.setAttribute('role', 'menuitem');
+    const a = env.document.createElement('a');
+    a.setAttribute('href', href);
+    const sp = env.document.createElement('span');
+    sp.textContent = label;
+    a.appendChild(sp);
+    gmi.appendChild(a);
+    return gmi;
+  };
+  gemMenu.appendChild(mkGemMenuItem('/u/1/customize', 'Customize', true));
+  gemMenu.appendChild(mkGemMenuItem('/u/1/labs', 'Labs', false));
+  env.document.body.appendChild(gemMenu);
+
+  env.hookApi.syncMoreNavPopup();
+  assert.equal(gemMenu.children.length, 5, 'inserts 3 folded <gem-menu-item> siblings into <gem-menu> without duplicating /u/1/customize');
+  const menuPaths = Array.from(gemMenu.children).map((c) => c.querySelector('a')?.getAttribute('href'));
+  assert.deepEqual(menuPaths, ['library', '/images', '/daily-brief', '/u/1/customize', '/u/1/labs']);
 });

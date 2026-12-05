@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.0.6
+// @version      2.0.7
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -19,7 +19,12 @@
 
   if (window.top !== window.self) return;
 
-  // Clean up any older DOM nodes if hot-reloaded in ScriptCat / Tampermonkey
+  // Clean up any older instance + DOM nodes if hot-reloaded in ScriptCat / Tampermonkey
+  try {
+    window.__GXU_COMPANION_CLEANUP__?.();
+  } catch {
+    // Ignore
+  }
   for (const staleId of [
     'gxu-usage-timeline-style',
     'gxu-avatar-quota',
@@ -33,6 +38,11 @@
     'gxu-nav-connectors-item',
   ]) {
     document.getElementById(staleId)?.remove?.();
+  }
+  for (const staleEl of Array.from(
+    document.querySelectorAll?.('[data-gxu-connectors-row="true"], [data-gxu-more-folded="true"], #gxu-menu-project-item, #gxu-menu-project-remove') || []
+  )) {
+    staleEl.remove?.();
   }
 
   const ORIGIN = 'https://gemini.google.com';
@@ -4924,6 +4934,14 @@
   function findNativeConversationLink(convId) {
     const id = normalizeConversationId(convId);
     if (!id) return null;
+    const byAttr = Array.from(
+      document.querySelectorAll?.(
+        'bard-sidenav [data-conversation-id], side-navigation-v2 [data-conversation-id], aside[data-test-id="side-nav"] [data-conversation-id]'
+      ) || []
+    ).find((el) => !projectsSectionEl?.contains?.(el) && normalizeConversationId(el.getAttribute?.('data-conversation-id') || '') === id);
+    if (byAttr) {
+      return byAttr.matches?.('a, button') ? byAttr : (byAttr.querySelector?.('a, button') || byAttr);
+    }
     const links = Array.from(
       document.querySelectorAll?.(
         'aside[data-test-id="side-nav"] a[href*="/app/"], sidenav-island-host a[href*="/app/"], bard-sidenav a[href*="/app/"], side-navigation-v2 a[href*="/app/"], conversations-list a[href*="/app/"]'
@@ -5565,16 +5583,53 @@
     }
   }
 
+  function isSidebarShellGridEl(el) {
+    if (!el) return false;
+    const testId = (el.getAttribute?.('data-test-id') || '').toLowerCase();
+    if (testId === 'overflow-container') return true;
+    const cls = typeof el.className === 'string' ? el.className : '';
+    if (/\b(?:overflow-container|sidenav-with-history-container)\b/.test(cls)) return true;
+    if (typeof getComputedStyle === 'function') {
+      try {
+        const cs = getComputedStyle(el);
+        if (cs?.display === 'grid' && cs?.overflowY === 'hidden') return true;
+      } catch {
+        // Ignore
+      }
+    }
+    return false;
+  }
+
+  function resolveHrefPathname(rawHref) {
+    const raw = (rawHref || '').trim();
+    if (!raw) return '';
+    try {
+      const base = (typeof document !== 'undefined' && document.baseURI && /^https?:/i.test(document.baseURI))
+        ? document.baseURI
+        : ORIGIN;
+      return new URL(raw, base).pathname;
+    } catch {
+      return raw;
+    }
+  }
+
   function containsTopNavItems(el) {
     if (!el) return false;
+    if (el.matches?.('.top-action-list, .top-action-list-scrollable, .top-action-list-pinned')) return true;
+    if (el.querySelector?.('.top-action-list, .top-action-list-scrollable, [data-test-id="new-chat-button"]')) return true;
     const links = Array.from(el.querySelectorAll?.('a[href], button') || []);
     for (const node of links) {
       if (projectsSectionEl?.contains?.(node)) continue;
       const href = (node.getAttribute?.('href') || '').trim();
-      if (href && /^\/(?:u\/\d+\/)?(?:app|library|images|scheduled|customize|daily-brief|brief|mystuff)(?:\/)?$/i.test(href)) {
-        return true;
+      if (href) {
+        const p = resolveHrefPathname(href);
+        if (/^\/(?:u\/\d+\/)?(?:app|library|images|scheduled|customize|daily-brief|daily_brief|brief|mystuff)(?:\/)?$/i.test(p)) {
+          return true;
+        }
       }
-      const txt = (node.textContent || '').trim();
+      const aria = (node.getAttribute?.('aria-label') || '').trim();
+      if (/^(?:new chat|发起新对话|新对话)$/i.test(aria)) return true;
+      const txt = stripMaterialIconLigatures(node.innerText || node.textContent || '').trim();
       if (/^(?:new chat|发起新对话|新对话)$/i.test(txt)) return true;
     }
     return false;
@@ -5585,9 +5640,9 @@
     let target = sec;
     for (let depth = 0; depth < 5; depth++) {
       const p = target.parentElement;
-      if (!p || p === stopEl || p.tagName?.toLowerCase() === 'nav' || p.tagName?.toLowerCase() === 'aside') break;
-      // Never walk up out of a scrollable container or into a wrapper containing top-nav items!
-      if (isScrollContainerEl(p) || containsTopNavItems(p)) break;
+      if (!p || p === stopEl || p.tagName?.toLowerCase() === 'nav' || p.tagName?.toLowerCase() === 'aside' || p.tagName?.toLowerCase() === 'infinite-scroller') break;
+      // Never walk up out of a scrollable container, into a CSS Grid shell, or into a wrapper containing top-nav items!
+      if (isScrollContainerEl(p) || isSidebarShellGridEl(p) || containsTopNavItems(p)) break;
       const nonInjectedChildren = Array.from(p.children || []).filter((c) => c !== projectsSectionEl);
       if (nonInjectedChildren.length === 1 && p.parentElement && p.parentElement.tagName?.toLowerCase() !== 'nav' && p.parentElement.tagName?.toLowerCase() !== 'aside') {
         target = p;
@@ -5603,15 +5658,21 @@
       document.querySelector?.('aside[data-test-id="side-nav"]') ||
       document.querySelector?.('sidenav-island-host') ||
       document.querySelector?.('.sidenav-island-root') ||
-      document.querySelector?.('side-navigation-v2') ||
       document.querySelector?.('bard-sidenav') ||
+      document.querySelector?.('side-navigation-content') ||
+      document.querySelector?.('side-navigation-v2') ||
       null
     );
   }
 
   function isInsideMainChatPane(el) {
     if (!el) return false;
-    if (el.closest?.('aside[data-test-id="side-nav"], sidenav-island-host, .sidenav-island-root')) {
+    // Explicitly treat both React Island side-nav AND Angular <bard-sidenav> / <side-navigation-content>
+    // (including Angular lr26's sidebar <infinite-scroller>) as inside the sidebar, NEVER main chat pane!
+    if (
+      el.closest?.('aside[data-test-id="side-nav"], sidenav-island-host, .sidenav-island-root, bard-sidenav, side-navigation-content') &&
+      !el.closest?.('bard-sidenav-content')
+    ) {
       return false;
     }
     if (el.closest?.('article, bard-sidenav-content, chat-window, .conversation-container, infinite-scroller')) {
@@ -5732,25 +5793,98 @@
       return null;
     }
 
-    // 2. Angular: insert right before <conversations-list> inside .chat-history-list (strictly inside sidenav)
-    const angularConvList = document.querySelector?.(
-      'conversations-list, [data-test-id="all-conversations"]'
-    );
-    if (angularConvList && angularConvList.parentElement && !isInsideMainChatPane(angularConvList)) {
+    // 2. Angular (both modern lr26 <bard-sidenav> -> <infinite-scroller> -> <expandable-section>
+    //    and legacy <conversations-list> inside .chat-history-list).
+    //    CRITICAL: NEVER mount inside .overflow-container or .sidenav-with-history-container (CSS Grids
+    //    with overflow-y: hidden — inserting there shifts grid rows, pushes the avatar footer offscreen,
+    //    places Projects above New chat, and prevents scrolling!).
+    const angularSideNav =
+      document.querySelector?.('bard-sidenav') ||
+      document.querySelector?.('side-navigation-content') ||
+      document.querySelector?.('side-navigation-v2');
+    const isAngularCollapsed = () => {
+      const histWrap = angularSideNav?.querySelector?.('.sidenav-with-history-container');
+      if (histWrap && !histWrap.classList?.contains?.('expanded')) {
+        const wr = histWrap.getBoundingClientRect?.();
+        if (wr && wr.width > 0 && wr.width < 165) return true;
+      }
+      const sr = angularSideNav?.getBoundingClientRect?.();
+      if (sr && sr.width > 0 && sr.width < 165) return true;
       const gear = findSettingsGearButton();
       const gearRect = gear?.getBoundingClientRect?.();
-      const collapsed = Boolean(gearRect && gearRect.right < 165);
-      return { parent: angularConvList.parentElement, before: angularConvList, collapsed };
+      return Boolean(gearRect && gearRect.width > 0 && gearRect.right < 165);
+    };
+
+    const replaceNb = isReplaceNotebooksEnabled();
+    const nbExpandable =
+      document.getElementById('sidenav-section-content-notebooks')?.closest?.('expandable-section') ||
+      (angularSideNav ? findNotebooksSectionElement() : null);
+    const chatsExpandable =
+      document.querySelector?.('expandable-section[data-test-id="chats-expandable-section"]') ||
+      document.getElementById('sidenav-section-content-chats')?.closest?.('expandable-section') ||
+      document.querySelector?.('conversations-list, [data-test-id="all-conversations"]');
+
+    if (
+      replaceNb &&
+      nbExpandable &&
+      nbExpandable.parentElement &&
+      !isInsideMainChatPane(nbExpandable) &&
+      !isSidebarShellGridEl(nbExpandable.parentElement) &&
+      !containsTopNavItems(nbExpandable)
+    ) {
+      return { parent: nbExpandable.parentElement, before: nbExpandable, collapsed: isAngularCollapsed() };
     }
 
-    const angularFallbackContainer = document.querySelector?.(
-      'side-navigation-v2 .chat-history-list, bard-sidenav .chat-history-list, side-navigation-v2 .overflow-container, bard-sidenav .overflow-container'
+    if (
+      chatsExpandable &&
+      chatsExpandable.parentElement &&
+      !isInsideMainChatPane(chatsExpandable) &&
+      !isSidebarShellGridEl(chatsExpandable.parentElement) &&
+      !containsTopNavItems(chatsExpandable)
+    ) {
+      return { parent: chatsExpandable.parentElement, before: chatsExpandable, collapsed: isAngularCollapsed() };
+    }
+
+    if (
+      nbExpandable &&
+      nbExpandable.parentElement &&
+      !isInsideMainChatPane(nbExpandable) &&
+      !isSidebarShellGridEl(nbExpandable.parentElement) &&
+      !containsTopNavItems(nbExpandable)
+    ) {
+      let afterNb = nbExpandable.nextElementSibling;
+      if (afterNb?.classList?.contains?.('section-divider')) {
+        afterNb = afterNb.nextElementSibling;
+      }
+      if (afterNb === projectsSectionEl) {
+        afterNb = projectsSectionEl.nextElementSibling || null;
+      }
+      return {
+        parent: nbExpandable.parentElement,
+        before: replaceNb ? nbExpandable : (afterNb || null),
+        collapsed: isAngularCollapsed(),
+      };
+    }
+
+    // Fallback strictly inside scrollable .chat-history-list or sidebar <infinite-scroller> AFTER top-action-list-scrollable
+    const angularScroller = document.querySelector?.(
+      'bard-sidenav infinite-scroller, side-navigation-content infinite-scroller, side-navigation-v2 .chat-history-list, bard-sidenav .chat-history-list'
     );
-    if (angularFallbackContainer && !isInsideMainChatPane(angularFallbackContainer)) {
-      const gear = findSettingsGearButton();
-      const gearRect = gear?.getBoundingClientRect?.();
-      const collapsed = Boolean(gearRect && gearRect.right < 165);
-      return { parent: angularFallbackContainer, before: angularFallbackContainer.firstChild || null, collapsed };
+    if (angularScroller && !isInsideMainChatPane(angularScroller) && !isSidebarShellGridEl(angularScroller)) {
+      // Wait if the initial loading spinner is still active and sections haven't mounted yet
+      const spinner = angularScroller.querySelector?.('.loading-content-spinner-container');
+      if (spinner && typeof getComputedStyle === 'function' && getComputedStyle(spinner)?.display !== 'none') {
+        return null;
+      }
+      const topNavScrollList = angularScroller.querySelector?.('.top-action-list-scrollable');
+      if (topNavScrollList && topNavScrollList.parentElement === angularScroller) {
+        let afterTopNav = topNavScrollList.nextElementSibling;
+        while (afterTopNav && (afterTopNav === spinner || afterTopNav === projectsSectionEl)) {
+          afterTopNav = afterTopNav.nextElementSibling;
+        }
+        return { parent: angularScroller, before: afterTopNav || null, collapsed: isAngularCollapsed() };
+      }
+      return { parent: angularScroller, before: angularScroller.firstChild || null, collapsed: isAngularCollapsed() };
     }
 
     return null;
@@ -6002,9 +6136,15 @@
       return false;
     };
 
-    // 1. Fast path: semantic section / region / data-test-id strictly inside sideNav
+    // 0. Angular lr26 explicit Notebooks <expandable-section>
+    const lr26Nb = sideNav.querySelector?.('#sidenav-section-content-notebooks')?.closest?.('expandable-section');
+    if (lr26Nb && !isContainerTooBroad(lr26Nb)) {
+      return lr26Nb;
+    }
+
+    // 1. Fast path: semantic section / expandable-section / region / data-test-id strictly inside sideNav
     const sections = Array.from(
-      sideNav.querySelectorAll?.('nav section, section, [role="region"], [data-test-id*="notebook"]') || []
+      sideNav.querySelectorAll?.('expandable-section, nav section, section, [role="region"], [data-test-id*="notebook"]') || []
     );
     for (const sec of sections) {
       if (isContainerTooBroad(sec)) continue;
@@ -6055,6 +6195,10 @@
     const nbUnit = getSectionMountUnit(nbSec, sideNav);
     out.add(nbSec);
     if (nbUnit && nbUnit !== nbSec) out.add(nbUnit);
+    const dividerCandidate = (nbUnit || nbSec)?.nextElementSibling;
+    if (dividerCandidate?.classList?.contains?.('section-divider')) {
+      out.add(dividerCandidate);
+    }
 
     // If Notebooks is rendered as a flat list (heading + "+ New notebook" + notebook links as siblings
     // inside the same parent container), also collect following siblings up to the "All"/conversations boundary.
@@ -6186,16 +6330,69 @@
     return stripMaterialIconLigatures(el.getAttribute?.('aria-label') || el.innerText || el.textContent || '').trim();
   }
 
+  function updateMenuOrNavLabelSafely(rootEl, labelText) {
+    const labelEl = rootEl.querySelector?.('.mat-mdc-menu-item-text, .mdc-list-item__primary-text');
+    if (labelEl && !labelEl.querySelector?.('svg, mat-icon, gem-icon, [aria-hidden="true"]')) {
+      labelEl.textContent = labelText;
+      return true;
+    }
+    if (labelEl) {
+      const leafSpan = Array.from(labelEl.querySelectorAll?.('span') || []).find(
+        (s) => !s.querySelector?.('svg, mat-icon, gem-icon, [aria-hidden="true"]') && (s.textContent || '').trim().length > 0
+      );
+      if (leafSpan) {
+        leafSpan.textContent = labelText;
+        return true;
+      }
+    }
+    if (typeof document.createTreeWalker === 'function') {
+      const walker = document.createTreeWalker(rootEl, 4);
+      const textNodes = [];
+      while (walker.nextNode()) {
+        const n = walker.currentNode;
+        if (n.parentElement?.closest?.('svg, mat-icon, gem-icon, .lumi-symbols, .google-symbols, .luminous-symbols, .material-symbols-rounded, [aria-hidden="true"]')) {
+          continue;
+        }
+        if ((n.textContent || '').trim()) textNodes.push(n);
+      }
+      if (textNodes.length > 0) {
+        textNodes[0].textContent = labelText;
+        for (let i = 1; i < textNodes.length; i++) textNodes[i].textContent = '';
+        return true;
+      }
+    }
+    return false;
+  }
+
   function replaceClonedItemIconAndLabel(clonedEl, labelText, iconNode) {
     if (!clonedEl) return;
     clonedEl.setAttribute('aria-label', labelText);
 
     const origSvg = clonedEl.querySelector?.('svg');
-    const origIconHost = clonedEl.querySelector?.(
-      'mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded, [aria-hidden="true"]'
+    const origMatIcon = clonedEl.querySelector?.('mat-icon');
+    const origIconHost = origMatIcon || clonedEl.querySelector?.(
+      '.lumi-symbols, .google-symbols, .luminous-symbols, .material-symbols-rounded, [aria-hidden="true"]'
     );
     if (iconNode) {
-      if (origSvg && origSvg.parentElement) {
+      const srcMatIcon = iconNode.tagName?.toLowerCase() === 'mat-icon'
+        ? iconNode
+        : iconNode.querySelector?.('mat-icon');
+      const srcFontIcon = srcMatIcon?.getAttribute?.('fonticon') || srcMatIcon?.getAttribute?.('data-mat-icon-name') || '';
+      if (origMatIcon && srcMatIcon && (srcFontIcon || (srcMatIcon.textContent || '').trim())) {
+        // Native Angular Material <mat-icon> -> <mat-icon> copy: preserves exact _ngcontent host sizing in gem-menu-item!
+        if (srcFontIcon) {
+          origMatIcon.setAttribute('fonticon', srcFontIcon);
+          origMatIcon.setAttribute('data-mat-icon-name', srcFontIcon);
+        } else {
+          origMatIcon.removeAttribute?.('fonticon');
+          origMatIcon.removeAttribute?.('data-mat-icon-name');
+        }
+        origMatIcon.textContent = srcMatIcon.textContent || '';
+        const parentGemIcon = origMatIcon.closest?.('gem-icon');
+        if (parentGemIcon && srcFontIcon && parentGemIcon.hasAttribute?.('fonticonname')) {
+          parentGemIcon.setAttribute('fonticonname', srcFontIcon);
+        }
+      } else if (origSvg && origSvg.parentElement) {
         const cls = origSvg.getAttribute?.('class');
         if (cls && iconNode.tagName?.toLowerCase() === 'svg') iconNode.setAttribute('class', cls);
         origSvg.parentElement.insertBefore(iconNode, origSvg);
@@ -6211,28 +6408,15 @@
           iconNode.style.color = 'currentColor';
           origIconHost.appendChild(iconNode);
         } else if (origIconHost.parentElement) {
+          origIconHost.removeAttribute?.('fonticon');
+          origIconHost.removeAttribute?.('data-mat-icon-name');
           origIconHost.parentElement.insertBefore(iconNode, origIconHost);
           origIconHost.remove();
         }
       }
     }
 
-    const labelEl = clonedEl.querySelector?.('.mat-mdc-menu-item-text, .mdc-list-item__primary-text');
-    if (labelEl) {
-      labelEl.textContent = labelText;
-    } else if (typeof document.createTreeWalker === 'function') {
-      const walker = document.createTreeWalker(clonedEl, 4);
-      const textNodes = [];
-      while (walker.nextNode()) {
-        const n = walker.currentNode;
-        if (n.parentElement?.closest?.('svg, mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded, [aria-hidden="true"]')) continue;
-        if ((n.textContent || '').trim()) textNodes.push(n);
-      }
-      if (textNodes.length > 0) {
-        textNodes[0].textContent = labelText;
-        for (let i = 1; i < textNodes.length; i++) textNodes[i].textContent = '';
-      }
-    }
+    updateMenuOrNavLabelSafely(clonedEl, labelText);
   }
 
   function syncCompactTopNav() {
@@ -6254,26 +6438,23 @@
       (a) =>
         a.id !== 'gxu-nav-connectors-item' &&
         !a.closest?.('[data-gxu-connectors-row="true"]') &&
+        !a.closest?.('.top-action-list-pinned') &&
         !projectsSectionEl?.contains?.(a) &&
         !isInsideMainChatPane(a) &&
-        !a.closest?.('[role="menu"], [data-base-ui-portal]')
+        !a.closest?.('[role="menu"], [data-base-ui-portal], gem-menu')
     );
 
     const scheduledLink = allLinks.find((a) => {
       const href = a.getAttribute('href') || '';
-      try {
-        const p = new URL(href, ORIGIN).pathname;
-        return TOP_NAV_SCHEDULED_PATH_RE.test(p);
-      } catch {
-        return TOP_NAV_SCHEDULED_PATH_RE.test(href);
-      }
+      const p = resolveHrefPathname(href);
+      return TOP_NAV_SCHEDULED_PATH_RE.test(p);
     }) || null;
 
     const moreBtn = Array.from(sideNav.querySelectorAll?.('button') || []).find((b) => {
-      if (projectsSectionEl?.contains?.(b) || isInsideMainChatPane(b)) return false;
+      if (projectsSectionEl?.contains?.(b) || isInsideMainChatPane(b) || b.closest?.('.top-action-list-pinned')) return false;
       const aria = (b.getAttribute('aria-label') || '').trim();
       const txt = stripMaterialIconLigatures(b.innerText || b.textContent || '').trim();
-      return /more navigation|更多导航/i.test(aria) || /^(?:more|更多)$/i.test(txt);
+      return /more navigation|更多导航/i.test(aria) || /^(?:more|更多)$/i.test(aria) || /^(?:more|更多)$/i.test(txt);
     }) || null;
 
     // Only fold when we have a More button (or Scheduled link) in the sidebar top nav
@@ -6288,17 +6469,12 @@
     const foldTargets = new Set();
     for (const link of allLinks) {
       const href = link.getAttribute('href') || '';
-      let pathname = href;
-      try {
-        pathname = new URL(href, ORIGIN).pathname;
-      } catch {
-        pathname = href;
-      }
+      const pathname = resolveHrefPathname(href);
       if (!TOP_NAV_FOLD_PATH_RE.test(pathname) || TOP_NAV_CONNECTORS_PATH_RE.test(pathname)) continue;
       const row = getNavRowContainer(link, sideNav) || link;
       foldTargets.add(row);
       const label = extractVisibleNavLabel(link);
-      const iconHost = link.querySelector?.('svg, mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded, [aria-hidden="true"]') || null;
+      const iconHost = link.querySelector?.('svg, gem-icon, mat-icon, .lumi-symbols, .google-symbols, .luminous-symbols, .material-symbols-rounded, [aria-hidden="true"]') || null;
       nextFolded.push({
         href,
         pathname: pathname.replace(/^\/u\/\d+/i, '').toLowerCase(),
@@ -6334,11 +6510,14 @@
       connRow = templateRow.cloneNode(true);
       connRow.setAttribute('data-gxu-connectors-row', 'true');
       connRow.removeAttribute?.('data-gxu-nav-folded');
+      connRow.removeAttribute?.('data-test-id');
+      if (connRow.hasAttribute?.('title')) connRow.setAttribute('title', connLabel);
       connLink = connRow.tagName === 'A' ? connRow : connRow.querySelector?.('a[href]') || connRow;
       connLink.id = 'gxu-nav-connectors-item';
       connLink.removeAttribute?.('data-gxu-nav-folded');
       connLink.removeAttribute?.('data-test-id');
       connLink.removeAttribute?.('jslog');
+      connLink.classList?.remove?.('mdc-list-item--activated', 'active');
       connLink.setAttribute('href', connHref);
       const iconSvg = makeProjectIconSvg('extension', 'currentColor', 20);
       iconSvg.style.width = '1em';
@@ -6382,33 +6561,37 @@
   function syncMoreNavPopup() {
     if (!isCompactTopNavEnabled() || foldedTopNavItems.length === 0) return;
     const menus = Array.from(
-      document.querySelectorAll?.('[role="menu"], [data-base-ui-portal] [role="menu"], [data-base-ui-portal]') || []
+      document.querySelectorAll?.('gem-menu[role="menu"], [role="menu"], [data-base-ui-portal] [role="menu"], [data-base-ui-portal]') || []
     );
     for (const menu of menus) {
       if (!menu || isOwnNode(menu)) continue;
-      const nativeMoreLink = menu.querySelector?.('a[href*="/videos"], a[href*="/labs"]');
+      const nativeMoreLink = menu.querySelector?.('a[href*="/videos"], a[href*="/labs"], a[href*="/customize"]');
       if (!nativeMoreLink || !nativeMoreLink.parentElement) continue;
 
-      const listContainer = nativeMoreLink.parentElement;
+      const templateMenuItem = nativeMoreLink.closest?.('gem-menu-item, [role="menuitem"]') || nativeMoreLink;
+      const listContainer = templateMenuItem.parentElement;
+      if (!listContainer) continue;
+
       const existingHrefs = new Set(
-        Array.from(listContainer.querySelectorAll?.('a[href]') || []).map((a) => {
-          try {
-            return new URL(a.getAttribute('href') || '', ORIGIN).pathname.replace(/^\/u\/\d+/i, '').toLowerCase();
-          } catch {
-            return (a.getAttribute('href') || '').toLowerCase();
-          }
-        })
+        Array.from(listContainer.querySelectorAll?.('a[href]') || []).map((a) =>
+          resolveHrefPathname(a.getAttribute('href') || '').replace(/^\/u\/\d+/i, '').toLowerCase()
+        )
       );
 
       for (const item of foldedTopNavItems) {
         if (existingHrefs.has(item.pathname)) continue;
         if (listContainer.querySelector?.(`[data-gxu-more-path="${item.pathname}"]`)) continue;
-        const cloned = nativeMoreLink.cloneNode(true);
+        const cloned = templateMenuItem.cloneNode(true);
         cloned.setAttribute('data-gxu-more-folded', 'true');
         cloned.setAttribute('data-gxu-more-path', item.pathname);
-        cloned.setAttribute('href', item.href);
         cloned.removeAttribute?.('data-gxu-nav-folded');
         cloned.removeAttribute?.('jslog');
+        cloned.classList?.remove?.('active');
+        if (cloned.hasAttribute?.('data-active')) cloned.setAttribute('data-active', 'false');
+
+        const clonedLink = cloned.tagName === 'A' ? cloned : (cloned.querySelector?.('a[href]') || cloned);
+        clonedLink.setAttribute('href', item.href);
+        clonedLink.removeAttribute?.('jslog');
         const clonedIcon = item.iconHost ? item.iconHost.cloneNode(true) : null;
         replaceClonedItemIconAndLabel(cloned, item.label, clonedIcon);
         cloned.addEventListener('click', (e) => {
@@ -6419,10 +6602,13 @@
           if (item.sourceEl && item.sourceEl.isConnected) {
             item.sourceEl.click();
           } else {
-            location.assign(new URL(item.href, ORIGIN).href);
+            const base = (typeof document !== 'undefined' && document.baseURI && /^https?:/i.test(document.baseURI))
+              ? document.baseURI
+              : ORIGIN;
+            location.assign(new URL(item.href, base).href);
           }
         });
-        listContainer.insertBefore(cloned, nativeMoreLink);
+        listContainer.insertBefore(cloned, templateMenuItem);
         existingHrefs.add(item.pathname);
       }
     }
@@ -6534,7 +6720,7 @@
 
       // 1. Replace icon in-place while preserving exact native icon size (1em matches Luminous/Google Symbols 20px)
       const origSvg = btn.querySelector?.('svg');
-      const origIconHost = btn.querySelector?.('mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded, [aria-hidden="true"]');
+      const origIconHost = btn.querySelector?.('mat-icon, .lumi-symbols, .google-symbols, .luminous-symbols, .material-symbols-rounded, [aria-hidden="true"]');
       if (origSvg && origSvg.parentElement) {
         const cls = origSvg.getAttribute?.('class');
         if (cls) iconSvgEl.setAttribute('class', cls);
@@ -6558,25 +6744,8 @@
         origIconHost.appendChild(iconSvgEl);
       }
 
-      // 2. Replace visible label text node in-place (preserving exact native font-size/weight/color)
-      const labelEl = btn.querySelector?.('.mat-mdc-menu-item-text, .mdc-list-item__primary-text');
-      if (labelEl) {
-        labelEl.textContent = labelText;
-      } else if (typeof document.createTreeWalker === 'function') {
-        const walker = document.createTreeWalker(btn, 4);
-        const textNodes = [];
-        while (walker.nextNode()) {
-          const n = walker.currentNode;
-          if (n.parentElement?.closest?.('svg, mat-icon, [aria-hidden="true"]')) continue;
-          if ((n.textContent || '').trim()) textNodes.push(n);
-        }
-        if (textNodes.length > 0) {
-          textNodes[0].textContent = labelText;
-          for (let i = 1; i < textNodes.length; i++) textNodes[i].textContent = '';
-        } else {
-          btn.appendChild(h('span', { className: 'gxu-native-menu-label', textContent: labelText }));
-        }
-      } else {
+      // 2. Replace visible label text node in-place WITHOUT clobbering <gem-icon> inside .mat-mdc-menu-item-text
+      if (!updateMenuOrNavLabelSafely(btn, labelText)) {
         const textChild = Array.from(btn.children || []).find(
           (c) => c !== iconSvgEl && !c.contains?.(iconSvgEl) && (c.textContent || '').trim().length > 0
         );
@@ -6588,7 +6757,7 @@
       }
 
       if (withSubmenuArrow) {
-        const rowHost = btn.querySelector?.('[data-base-ui-tooltip-trigger]') || btn.firstElementChild || btn;
+        const rowHost = btn.querySelector?.('[data-base-ui-tooltip-trigger], .mat-mdc-menu-item-text') || btn.firstElementChild || btn;
         rowHost.appendChild(
           h('span', { className: 'gxu-submenu-arrow', 'aria-hidden': 'true' }, [
             makeLumiUiSvg('chevron_right', 14),
@@ -6636,7 +6805,19 @@
     );
     const replaceNb = isReplaceNotebooksEnabled();
     for (const menu of menus) {
-      const container = menu.querySelector?.('.mat-mdc-menu-content, .mat-menu-content') || menu;
+      let container = menu.querySelector?.('.mat-mdc-menu-content, .mat-menu-content') || menu;
+      for (let d = 0; d < 3; d++) {
+        const ch = Array.from(container.children || []);
+        if (
+          ch.length === 1 &&
+          !ch[0].matches?.('button, a, [role="menuitem"]') &&
+          (ch[0].querySelectorAll?.('button, a, [role="menuitem"]').length || 0) > 1
+        ) {
+          container = ch[0];
+        } else {
+          break;
+        }
+      }
       const existingItems = Array.from(container.children || []);
 
       // Hide/show native "Add to notebook" item according to Replace Notebooks setting
@@ -6896,7 +7077,9 @@
     refreshQuota({ force: false });
     scheduleWebDavAutoSync(2000);
 
+    let cleanedUp = false;
     const observer = new MutationObserver((mutations) => {
+      if (cleanedUp) return;
       if (!hasExternalMutation(mutations)) return;
       syncMenuExportItem();
       syncMenuProjectItem();
@@ -6909,6 +7092,20 @@
       attributes: true,
       attributeFilter: ['class', 'aria-expanded', 'aria-selected', 'aria-pressed', 'aria-label', 'href'],
     });
+    const intervalId = setInterval(() => {
+      if (!cleanedUp && !document.hidden) {
+        refreshQuota({ force: false });
+      }
+    }, POLL_INTERVAL_MS);
+    window.__GXU_COMPANION_CLEANUP__ = () => {
+      cleanedUp = true;
+      try {
+        observer.disconnect();
+      } catch {
+        // Ignore
+      }
+      clearInterval(intervalId);
+    };
 
     document.addEventListener(
       'transitionend',
@@ -7023,12 +7220,6 @@
         refreshQuota({ force: false });
       }
     });
-
-    setInterval(() => {
-      if (!document.hidden) {
-        refreshQuota({ force: false });
-      }
-    }, POLL_INTERVAL_MS);
   }
 
   if (typeof window.__GXU_TEST_HOOK__ === 'function') {
