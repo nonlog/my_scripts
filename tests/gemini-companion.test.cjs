@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.1.0 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.0 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.1\.0/);
-  assert.match(metaSource, /@version\s+2\.1\.0/);
+  assert.match(scriptSource, /@version\s+2\.2\.0/);
+  assert.match(metaSource, /@version\s+2\.2\.0/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -2190,6 +2190,7 @@ test('v2.1.0 mounts quick @ connector button, inserts native chips with dedup, a
 
   const attached = Array.from(env.hookApi.getAttachedMentionTitles(editor));
   assert.deepEqual(attached, ['executor', 'gemini dev']);
+  assert.equal(editor.querySelectorAll('.inline-chip[data-chip-raw-text]').length, 2, 'inserted 2 outer inline-chip wrappers');
 
   // Second run deduplicates without reopening the mention panel
   const res2 = await env.hookApi.insertQuickMentionTools(['Executor', 'Gemini Dev']);
@@ -2209,4 +2210,71 @@ test('v2.1.0 mounts quick @ connector button, inserts native chips with dedup, a
   env.hookApi.setQuickMentionEnabled(false);
   assert.equal(env.hookApi.isQuickMentionEnabled(), false);
   assert.equal(env.document.getElementById('gxu-quick-mention-btn'), null, 'removes button when disabled');
+});
+
+test('v2.2.0 project chat rows use native three-dot overflow menu with CDK anchoring and fallback', async () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/app' });
+  const sideNav = env.document.createElement('aside');
+  sideNav.setAttribute('data-test-id', 'side-nav');
+  sideNav.getBoundingClientRect = () => ({ left: 0, top: 0, width: 280, height: 800, right: 280, bottom: 800 });
+  const scrollWrap = env.document.createElement('div');
+  const chatsSection = env.document.createElement('section');
+  const h2 = env.document.createElement('h2');
+  h2.textContent = 'Chats';
+  chatsSection.appendChild(h2);
+  const nativeItem = env.document.createElement('gem-nav-list-item');
+  nativeItem.setAttribute('data-test-id', 'conversation');
+  nativeItem.setAttribute('data-conversation-id', 'c_abc1234567890def');
+  const nativeLink = env.document.createElement('a');
+  nativeLink.setAttribute('href', '/app/abc1234567890def');
+  nativeLink.textContent = 'Native Chat Alpha';
+  const nativeTrigger = env.document.createElement('button');
+  nativeTrigger.className = 'mat-mdc-menu-trigger';
+  nativeTrigger.setAttribute('aria-haspopup', 'menu');
+  let nativeClicks = 0;
+  nativeTrigger.addEventListener('click', () => {
+    nativeClicks++;
+    const box = env.document.createElement('div');
+    box.className = 'cdk-overlay-connected-position-bounding-box';
+    const pane = env.document.createElement('div');
+    pane.className = 'cdk-overlay-pane';
+    const panel = env.document.createElement('div');
+    panel.className = 'mat-mdc-menu-panel conversation-actions-menu';
+    panel.setAttribute('role', 'menu');
+    const pinBtn = env.document.createElement('button'); pinBtn.textContent = 'Pin';
+    const delBtn = env.document.createElement('button'); delBtn.textContent = 'Delete';
+    panel.appendChild(pinBtn); panel.appendChild(delBtn);
+    pane.appendChild(panel); box.appendChild(pane); env.document.body.appendChild(box);
+  });
+  nativeItem.appendChild(nativeLink); nativeItem.appendChild(nativeTrigger);
+  chatsSection.appendChild(nativeItem); scrollWrap.appendChild(chatsSection); sideNav.appendChild(scrollWrap);
+  env.document.body.appendChild(sideNav);
+  env.hookApi.createProject('API & Proxy', 'folder');
+  const st = env.hookApi.loadProjectState();
+  const pid = st.projects[0].id;
+  env.hookApi.assignConversationToProject(pid, { convId: 'abc1234567890def', title: 'Native Chat Alpha' });
+  env.hookApi.assignConversationToProject(pid, { convId: '9999999999999999', title: 'Older Archived Chat' });
+  env.hookApi.mountProjectsSection();
+  const projRows = Array.from(env.document.querySelectorAll('.gxu-proj-chat-row'));
+  assert.equal(projRows.length, 2);
+  assert.equal(env.document.querySelectorAll('.gxu-proj-chat-remove').length, 0, 'no legacy X remove buttons');
+  const moreBtns = Array.from(env.document.querySelectorAll('.gxu-proj-chat-more'));
+  assert.equal(moreBtns.length, 2, 'every project chat row has native more_vert trigger');
+  const nativeRowMore = env.document.querySelector('.gxu-proj-chat-row[data-conv-id="abc1234567890def"] .gxu-proj-chat-more');
+  const archivedRowMore = env.document.querySelector('.gxu-proj-chat-row[data-conv-id="9999999999999999"] .gxu-proj-chat-more');
+  assert.ok(nativeRowMore && archivedRowMore, 'finds more_vert buttons by data-conv-id');
+  nativeRowMore.click();
+  await new Promise(r => setTimeout(r, 40));
+  assert.equal(nativeClicks, 1, 'clicking more_vert on loaded chat clicks native sidebar trigger');
+  assert.ok(env.document.getElementById('gxu-menu-project-item'), 'native menu receives Add to project item');
+  assert.ok(env.document.getElementById('gxu-menu-project-remove'), 'native menu receives Remove from project item');
+  const box = env.document.querySelector('.cdk-overlay-connected-position-bounding-box');
+  assert.ok(box && box.style.inset, 'anchors native CDK overlay bounding box next to project row');
+  archivedRowMore.click();
+  const fallbackMenu = env.document.getElementById('gxu-project-actions-menu');
+  assert.equal(fallbackMenu?.getAttribute('data-open'), 'true', 'older unloaded chat opens overflow fallback menu');
+  const labels = Array.from(fallbackMenu.querySelectorAll('.gxu-fm-label')).map((el) => el.textContent).join(' | ');
+  assert.match(labels, /Open & show native menu/);
+  assert.match(labels, /Add to project/);
+  assert.match(labels, /Remove from API & Proxy/);
 });

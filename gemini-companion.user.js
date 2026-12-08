@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.1.0
+// @version      2.2.0
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -1417,16 +1417,24 @@
         text-overflow: ellipsis;
       }
 
-      .gxu-proj-chat-remove {
+      .gxu-proj-chat-more {
         opacity: 0;
         flex: 0 0 auto;
-        width: 24px;
-        height: 24px;
+        width: 26px;
+        height: 26px;
       }
 
-      .gxu-proj-chat-row:hover .gxu-proj-chat-remove,
-      .gxu-proj-chat-row:focus-within .gxu-proj-chat-remove {
+      .gxu-proj-chat-row:hover .gxu-proj-chat-more,
+      .gxu-proj-chat-row:focus-within .gxu-proj-chat-more,
+      .gxu-proj-chat-row[data-menu-open="true"] .gxu-proj-chat-more {
         opacity: 1;
+      }
+      .gxu-native-menu-anchor-box {
+        inset: var(--gxu-menu-top, auto) auto auto var(--gxu-menu-left, auto) !important;
+        width: auto !important;
+        height: auto !important;
+        align-items: flex-start !important;
+        justify-content: flex-start !important;
       }
 
       [data-gxu-nb-hidden="true"],
@@ -5024,6 +5032,7 @@
     add: ['M450 510H230q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q217.25 450 230 450h220V230q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63Q510 217.25 510 230v220h220q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37Q742.75 510 730 510H510v220q0 12.75-8.63 21.37-8.63 8.63-21.38 8.63-12.76 0-21.37-8.63Q450 742.75 450 730V510Z'],
     chevron_down: ['M480 592.31q-6 0-11.23-2.12-5.23-2.11-9.85-6.73L275.08 399.62q-8.92-8.93-8.81-21.19 0.12-12.27 9.42-21.58 9.31-9.31 21.39-9.31 12.07 0 21.38 9.31L480 518.38l161.54-161.53q8.92-8.93 21.19-8.81 12.27 0.11 21.58 9.42 9.31 9.31 9.31 21.39 0 12.07-9.31 21.38L501.08 583.46q-4.62 4.62-9.85 6.73-5.23 2.12-11.23 2.12Z'],
     chevron_right: ['M518.38 480 356.85 318.46q-8.93-8.92-8.81-21.19 0.11-12.27 9.42-21.58 9.31-9.31 21.39-9.31 12.07 0 21.38 9.31l183.85 183.85q4.61 4.61 6.73 9.84 2.11 5.23 2.11 11.23t-2.11 11.23q-2.12 5.23-6.73 9.85L400.23 684.92q-8.92 8.93-21.19 8.81-12.27-0.12-21.58-9.42-9.31-9.31-9.31-21.39 0-12.07 9.31-21.38L518.38 480Z'],
+    more_vert: ['M480.23 290q-20.85 0-35.54-14.69T430 239.77q0-20.85 14.69-35.54T480.23 190q20.85 0 35.54 14.69T530.46 240.23q0 20.85-14.69 35.54T480.23 290Zm0 240q-20.85 0-35.54-14.69T430 479.77q0-20.85 14.69-35.54T480.23 430q20.85 0 35.54 14.69T530.46 480.23q0 20.85-14.69 35.54T480.23 530Zm0 240q-20.85 0-35.54-14.69T430 719.77q0-20.85 14.69-35.54T480.23 670q20.85 0 35.54 14.69T530.46 720.23q0 20.85-14.69 35.54T480.23 770Z'],
     more_horiz: ['M240.23 530q-20.85 0-35.54-14.69T190 479.77q0-20.85 14.69-35.54T240.23 430q20.85 0 35.54 14.69T290.46 480.23q0 20.85-14.69 35.54T240.23 530Zm240 0q-20.85 0-35.54-14.69T430 479.77q0-20.85 14.69-35.54T480.23 430q20.85 0 35.54 14.69T530.46 480.23q0 20.85-14.69 35.54T480.23 530Zm240 0q-20.85 0-35.54-14.69T670 479.77q0-20.85 14.69-35.54T720.23 430q20.85 0 35.54 14.69T770.46 480.23q0 20.85-14.69 35.54T720.23 530Z'],
     close: ['M480 522.46 301.23 701.23q-8.92 8.92-21.19 8.92t-21.19-8.92q-8.93-8.92-8.93-21.19t8.93-21.19L437.54 480 258.85 301.23q-8.93-8.92-8.93-21.19t8.93-21.19q8.92-8.93 21.19-8.93t21.19 8.93L480 437.54l178.77-178.69q8.92-8.93 21.19-8.93t21.19 8.93q8.93 8.92 8.93 21.19t-8.93 21.19L522.46 480l178.69 178.85q8.93 8.92 8.93 21.19t-8.93 21.19q-8.92 8.92-21.19 8.92t-21.19-8.92L480 522.46Z'],
     check: ['M382 686.92q-6 0-11.23-2.11-5.23-2.12-9.85-6.73L195.08 512.23q-8.93-8.92-8.62-21.19 0.31-12.27 9.62-21.58 9.3-9.31 21.38-9.31 12.08 0 21.39 9.31L382 612.62l339.15-339.16q8.93-8.92 21.39-8.92t21.38 8.92q8.93 8.93 8.93 21.39t-8.93 21.38L403.08 678.08q-4.62 4.61-9.85 6.73-5.23 2.11-11.23 2.11Z'],
@@ -5063,6 +5072,10 @@
     return makeLumiUiSvg('more_horiz', size);
   }
 
+  function makeMoreVertSvg(size = 18) {
+    return makeLumiUiSvg('more_vert', size);
+  }
+
   function makeCloseSvg(size = 15) {
     return makeLumiUiSvg('close', size);
   }
@@ -5090,6 +5103,196 @@
         return normalizeConversationId(href) === id;
       }) || null
     );
+  }
+
+  let pendingOpenNativeMenuForConv = null;
+
+  function findNativeConversationRow(convId) {
+    const id = normalizeConversationId(convId);
+    if (!id) return null;
+    const byAttr = Array.from(
+      document.querySelectorAll?.(
+        'bard-sidenav [data-conversation-id], side-navigation-v2 [data-conversation-id], aside[data-test-id="side-nav"] [data-conversation-id], gem-nav-list-item[data-conversation-id]'
+      ) || []
+    ).find((el) => !projectsSectionEl?.contains?.(el) && normalizeConversationId(el.getAttribute?.('data-conversation-id') || '') === id);
+    if (byAttr) return byAttr.closest?.('gem-nav-list-item, [data-test-id="conversation"], li') || byAttr;
+    const link = findNativeConversationLink(id);
+    return link ? (link.closest?.('gem-nav-list-item, [data-test-id="conversation"], li') || link.parentElement || link) : null;
+  }
+
+  function findNativeConversationMenuButton(convId) {
+    const row = findNativeConversationRow(convId);
+    if (!row) return null;
+    const sel = 'button.mat-mdc-menu-trigger, button[aria-haspopup="menu"], button[data-test-id="actions-menu-button"], button[aria-label*="More options"], button[aria-label*="更多"], button.mat-mdc-icon-button';
+    const direct = row.querySelector?.(sel);
+    if (direct) return direct;
+    const btns = Array.from(row.querySelectorAll?.('button') || []);
+    return btns.find((b) => Boolean(b.querySelector?.('mat-icon[fonticon="more_vert"]'))) || null;
+  }
+
+  function findTopBarConversationMenuButton() {
+    const direct = document.querySelector?.(
+      'button[aria-label="Open menu for conversation actions."], button[data-test-id="conversation-actions-menu-icon-button"], top-bar-actions button[aria-haspopup="menu"]'
+    );
+    if (direct) {
+      const r = direct.getBoundingClientRect?.();
+      if (!r || (r.width > 0 && r.height > 0)) return direct;
+    }
+    const btns = Array.from(document.querySelectorAll?.('header button, top-bar-actions button, button[aria-haspopup="menu"]') || []);
+    return btns.find((b) => {
+      if (projectsSectionEl?.contains?.(b)) return false;
+      const r = b.getBoundingClientRect?.();
+      if (!r || r.width <= 0 || r.top > 120 || r.left < 240) return false;
+      const aria = String(b.getAttribute?.('aria-label') || '');
+      return /conversation actions|more options|更多操作|对话操作/i.test(aria);
+    }) || null;
+  }
+
+  function repositionNativeMenuOverlay(menuEl, anchorRect) {
+    if (!menuEl || !anchorRect) return;
+    const pane = menuEl.closest?.('.cdk-overlay-pane') || menuEl.parentElement;
+    const box = pane?.parentElement?.classList?.contains?.('cdk-overlay-connected-position-bounding-box') ? pane.parentElement : null;
+    const rect = menuEl.getBoundingClientRect?.();
+    const mw = (rect && rect.width > 0) ? rect.width : 210;
+    const mh = (rect && rect.height > 0) ? rect.height : 240;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const left = Math.max(8, Math.min(vw - mw - 8, Math.round(anchorRect.right + 4)));
+    const top = Math.max(8, Math.min(vh - mh - 8, Math.round(anchorRect.top)));
+    if (box) {
+      box.style.setProperty?.('--gxu-menu-left', left + 'px');
+      box.style.setProperty?.('--gxu-menu-top', top + 'px');
+      box.classList?.add?.('gxu-native-menu-anchor-box');
+      box.style.inset = top + 'px auto auto ' + left + 'px';
+      box.style.width = 'auto';
+      box.style.height = 'auto';
+      box.style.alignItems = 'flex-start';
+      box.style.justifyContent = 'flex-start';
+    } else if (pane) {
+      pane.style.position = 'fixed';
+      pane.style.left = left + 'px';
+      pane.style.top = top + 'px';
+    }
+    menuEl.style.transformOrigin = 'left top';
+  }
+
+  let clearActiveNativeMenuWatch = null;
+
+  function triggerNativeMenuAtAnchor(nativeBtn, convInfo, anchorBtn, chatRow) {
+    closeProjectPopups();
+    lastSidebarMenuConv = { info: convInfo, at: Date.now() };
+    const anchorRect = anchorBtn?.getBoundingClientRect?.();
+    if (chatRow) chatRow.setAttribute('data-menu-open', 'true');
+    nativeBtn.click();
+    let frames = 0;
+    const attach = () => {
+      const menu = document.querySelector?.('.mat-mdc-menu-panel.conversation-actions-menu, .mat-mdc-menu-panel, [role="menu"]');
+      if (menu) {
+        syncMenuProjectItem();
+        repositionNativeMenuOverlay(menu, anchorRect);
+        const settleTimer = setTimeout(() => {
+          if (menu.isConnected) {
+            syncMenuProjectItem();
+            repositionNativeMenuOverlay(menu, anchorBtn?.getBoundingClientRect?.() || anchorRect);
+          }
+        }, 70);
+        const watchClose = setInterval(() => {
+          if (!menu.isConnected) clearWatch();
+        }, 120);
+        const expireTimer = setTimeout(() => clearWatch(), 30000);
+        const clearWatch = () => {
+          clearTimeout(settleTimer);
+          clearInterval(watchClose);
+          clearTimeout(expireTimer);
+          chatRow?.removeAttribute?.('data-menu-open');
+          if (clearActiveNativeMenuWatch === clearWatch) clearActiveNativeMenuWatch = null;
+        };
+        clearActiveNativeMenuWatch = clearWatch;
+        return;
+      }
+      if (++frames < 20) requestAnimationFrame(attach);
+      else chatRow?.removeAttribute?.('data-menu-open');
+    };
+    requestAnimationFrame(attach);
+  }
+
+  function openProjectChatOverflowFallback(proj, item, anchorBtn) {
+    ensureProjectFloatingDOM();
+    closeProjectPopups();
+    clearChildren(projectActionsMenuEl);
+    const convInfo = { convId: item.convId, href: buildConversationHref(item.convId), title: item.title };
+    const anchorRect = anchorBtn?.getBoundingClientRect?.() || { left: 220, right: 248, top: 200, bottom: 228 };
+
+    const openNativeBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      makeMoreVertSvg(18),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('Open & show native menu', '打开并展开原生菜单') }),
+    ]);
+    openNativeBtn.addEventListener('click', () => {
+      pendingOpenNativeMenuForConv = { convId: item.convId, info: convInfo, at: Date.now() };
+      closeProjectPopups();
+      navigateToConversation(item.convId);
+    });
+    projectActionsMenuEl.appendChild(openNativeBtn);
+
+    const moveProjBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      makeProjectIconSvg('folder', 'currentColor', 18),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('Add to project', '添加到项目') }),
+      h('span', { className: 'gxu-submenu-arrow', 'aria-hidden': 'true' }, [makeLumiUiSvg('chevron_right', 14)]),
+    ]);
+    moveProjBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openProjectPickerForConversation(convInfo, anchorRect);
+    });
+    projectActionsMenuEl.appendChild(moveProjBtn);
+
+    projectActionsMenuEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
+
+    const removeBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      makeLumiUiSvg('undo', 18),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('Remove from ' + proj.name, '从「' + proj.name + '」移除') }),
+    ]);
+    removeBtn.addEventListener('click', () => {
+      removeConversationFromProjects(item.convId);
+      closeProjectPopups();
+    });
+    projectActionsMenuEl.appendChild(removeBtn);
+
+    projectActionsMenuEl.setAttribute('data-open', 'true');
+    positionFloatingMenu(projectActionsMenuEl, anchorRect);
+  }
+
+  function openProjectChatNativeMenu(proj, item, anchorBtn, chatRow) {
+    const convInfo = { convId: item.convId, href: buildConversationHref(item.convId), title: item.title };
+    const nativeBtn = findNativeConversationMenuButton(item.convId);
+    if (nativeBtn) {
+      triggerNativeMenuAtAnchor(nativeBtn, convInfo, anchorBtn, chatRow);
+      return true;
+    }
+    const cur = getCurrentConversationInfo();
+    if (cur && cur.convId === item.convId) {
+      const topBtn = findTopBarConversationMenuButton();
+      if (topBtn) {
+        triggerNativeMenuAtAnchor(topBtn, convInfo, anchorBtn, chatRow);
+        return true;
+      }
+    }
+    openProjectChatOverflowFallback(proj, item, anchorBtn);
+    return false;
+  }
+
+  function consumePendingOpenNativeMenu() {
+    const pending = pendingOpenNativeMenuForConv;
+    if (!pending) return;
+    if (Date.now() - pending.at > 12000) { pendingOpenNativeMenuForConv = null; return; }
+    const cur = getCurrentConversationInfo();
+    if (!cur || cur.convId !== pending.convId) return;
+    const topBtn = findTopBarConversationMenuButton();
+    if (!topBtn) return;
+    pendingOpenNativeMenuForConv = null;
+    const row = projectsSectionEl?.querySelector?.('.gxu-proj-chat-row[data-conv-id="' + pending.convId + '"]');
+    const btn = row?.querySelector?.('.gxu-proj-chat-more');
+    if (btn) triggerNativeMenuAtAnchor(topBtn, pending.info, btn, row);
+    else { lastSidebarMenuConv = { info: pending.info, at: Date.now() }; topBtn.click(); }
   }
 
   function navigateToConversation(convId) {
@@ -5128,6 +5331,7 @@
   }
 
   function closeProjectPopups() {
+    if (clearActiveNativeMenuWatch) clearActiveNativeMenuWatch();
     cancelProjectSubmenuClose();
     projectSubmenuHostMenu = null;
     if (projectPickerEl) {
@@ -6231,20 +6435,17 @@
             navigateToConversation(item.convId);
           });
 
-          const removeBtn = h(
+          const moreBtn = h(
             'button',
             {
               type: 'button',
-              className: 'gxu-proj-icon-btn gxu-proj-chat-remove',
-              title: uiText(`Remove from ${proj.name}`, `从「${proj.name}」移除`),
+              className: 'gxu-proj-icon-btn gxu-proj-chat-more',
+              'aria-label': uiText('More options for ' + item.title, '更多操作：' + item.title),
+              'aria-haspopup': 'menu',
+              title: uiText('More options', '更多操作'),
             },
-            [makeCloseSvg()]
+            [makeMoreVertSvg(18)]
           );
-          removeBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            removeConversationFromProjects(item.convId);
-          });
-
           const chatRow = h(
             'div',
             {
@@ -6252,8 +6453,13 @@
               'data-active': isCurrent ? 'true' : 'false',
               'data-conv-id': item.convId,
             },
-            [link, removeBtn]
+            [link, moreBtn]
           );
+          moreBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openProjectChatNativeMenu(proj, item, moreBtn, chatRow);
+          });
           itemsContainer.appendChild(chatRow);
         }
       }
@@ -6945,6 +7151,7 @@
   }
 
   function syncMenuProjectItem() {
+    consumePendingOpenNativeMenu();
     if (projectSubmenuHostMenu && !projectSubmenuHostMenu.isConnected) {
       closeProjectPopups();
     }
@@ -7271,7 +7478,19 @@
 
   function countAttachedMentions(editor = findComposerEditor()) {
     if (!editor?.querySelectorAll) return 0;
-    return editor.querySelectorAll('[data-at-mention-chip="true"], .inline-chip[data-chip-raw-text]').length;
+    const outerChips = editor.querySelectorAll('.inline-chip[data-chip-raw-text]');
+    if (outerChips.length > 0) return outerChips.length;
+    return editor.querySelectorAll('[data-at-mention-chip="true"]').length;
+  }
+
+  function nextMentionFrame(delayMs = 16) {
+    return new Promise((resolve) => {
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => setTimeout(resolve, delayMs));
+      } else {
+        setTimeout(resolve, Math.min(delayMs, 4));
+      }
+    });
   }
 
   function findMentionPanel() {
@@ -7378,36 +7597,45 @@
     }
   }
 
-  function moveCaretToMentionSlot(editor) {
-    if (!editor) return;
+  async function moveCaretToMentionSlot(editor) {
+    if (!editor) return { addedGuardSpace: false };
     editor.focus?.();
-    if (typeof window.getSelection !== 'function' || typeof document.createRange !== 'function') return;
+    await nextMentionFrame(16);
+    if (typeof window.getSelection !== 'function' || typeof document.createRange !== 'function') {
+      return { addedGuardSpace: false };
+    }
     const sel = window.getSelection();
-    if (!sel) return;
+    if (!sel) return { addedGuardSpace: false };
 
     const firstP = editor.querySelector?.('p') || editor;
     const childNodes = Array.from(firstP.childNodes || []);
     let insertIdx = 0;
     let sawChip = false;
+    let hasSpaceBeforeSlot = false;
     while (insertIdx < childNodes.length) {
       const node = childNodes[insertIdx];
       if (node.nodeType === 1 && node.classList?.contains?.('inline-chip')) {
         sawChip = true;
+        hasSpaceBeforeSlot = false;
         insertIdx++;
         continue;
       }
       if (sawChip && node.nodeType === 3 && /^\s+$/.test(node.textContent || '')) {
+        hasSpaceBeforeSlot = true;
         insertIdx++;
         continue;
       }
       break;
     }
 
+    const nextNode = childNodes[insertIdx];
     const range = document.createRange();
-    if (childNodes.length === 0) {
-      range.selectNodeContents(firstP);
-      range.collapse(false);
-    } else if (insertIdx >= childNodes.length) {
+    if (sawChip && nextNode && nextNode.nodeType === 3 && /^\s/.test(nextNode.textContent || '')) {
+      // Advance right past the single separating space following the last leading chip
+      range.setStart(nextNode, 1);
+      range.collapse(true);
+      hasSpaceBeforeSlot = true;
+    } else if (childNodes.length === 0 || insertIdx >= childNodes.length) {
       range.selectNodeContents(firstP);
       range.collapse(false);
     } else {
@@ -7416,22 +7644,79 @@
     }
     sel.removeAllRanges();
     sel.addRange(range);
+    await nextMentionFrame(16);
 
-    // If inserting before non-whitespace text, make sure there is a space separating '@' from the existing text
-    const nextNode = childNodes[insertIdx];
-    const nextText = nextNode?.nodeType === 3 ? nextNode.textContent || '' : nextNode?.textContent || '';
-    if (nextText && !/^\s/.test(nextText)) {
+    // If immediately adjacent to a leading chip with no separating whitespace, add one first
+    if (sawChip && !hasSpaceBeforeSlot) {
       insertEditorText(editor, ' ');
-      const updated = window.getSelection();
-      if (updated && updated.rangeCount > 0) {
-        const curRange = updated.getRangeAt(0);
-        if (curRange.startContainer?.nodeType === 3 && curRange.startOffset > 0) {
-          const backRange = document.createRange();
-          backRange.setStart(curRange.startContainer, curRange.startOffset - 1);
-          backRange.collapse(true);
-          updated.removeAllRanges();
-          updated.addRange(backRange);
+      await nextMentionFrame(16);
+    }
+
+    // Inspect the character right after the caret; if non-whitespace text follows, insert a guard space
+    // and yield a frame after stepping back so Quill syncs selectionchange before '@' is inserted.
+    let addedGuardSpace = false;
+    if (sel.rangeCount > 0) {
+      const curRange = sel.getRangeAt(0);
+      let charAfter = '';
+      if (curRange.startContainer?.nodeType === 3) {
+        charAfter = (curRange.startContainer.textContent || '')[curRange.startOffset] || '';
+      } else if (curRange.startContainer?.childNodes?.[curRange.startOffset]) {
+        const afterNode = curRange.startContainer.childNodes[curRange.startOffset];
+        if (afterNode.tagName !== 'BR') {
+          charAfter = (afterNode.textContent || '')[0] || '';
         }
+      }
+      if (charAfter && !/^\s/.test(charAfter)) {
+        insertEditorText(editor, ' ');
+        await nextMentionFrame(16);
+        const updated = window.getSelection();
+        if (updated && updated.rangeCount > 0) {
+          const rAfter = updated.getRangeAt(0);
+          if (rAfter.startContainer?.nodeType === 3 && rAfter.startOffset > 0) {
+            const backRange = document.createRange();
+            backRange.setStart(rAfter.startContainer, rAfter.startOffset - 1);
+            backRange.collapse(true);
+            updated.removeAllRanges();
+            updated.addRange(backRange);
+            await nextMentionFrame(16);
+            addedGuardSpace = true;
+          }
+        }
+      }
+    }
+    return { addedGuardSpace };
+  }
+
+  async function collapseDuplicateSpaceAfterLeadingChips(editor) {
+    if (!editor || typeof window.getSelection !== 'function' || typeof document.createRange !== 'function') return;
+    const firstP = editor.querySelector?.('p') || editor;
+    const childNodes = Array.from(firstP.childNodes || []);
+    let lastChipIdx = -1;
+    for (let i = 0; i < childNodes.length; i++) {
+      const n = childNodes[i];
+      if (n.nodeType === 1 && n.classList?.contains?.('inline-chip')) {
+        lastChipIdx = i;
+      } else if (lastChipIdx >= 0 && n.nodeType === 3 && /^\s+$/.test(n.textContent || '')) {
+        continue;
+      } else if (lastChipIdx >= 0) {
+        break;
+      }
+    }
+    if (lastChipIdx < 0) return;
+    const afterChip = childNodes[lastChipIdx + 1];
+    if (afterChip && afterChip.nodeType === 3 && /^  \S/.test(afterChip.textContent || '')) {
+      const sel = window.getSelection();
+      if (!sel) return;
+      const r = document.createRange();
+      r.setStart(afterChip, 1);
+      r.setEnd(afterChip, 2);
+      sel.removeAllRanges();
+      sel.addRange(r);
+      await nextMentionFrame(10);
+      try {
+        document.execCommand?.('delete', false);
+      } catch {
+        // Ignore
       }
     }
   }
@@ -7442,22 +7727,26 @@
     if (typeof window.getSelection !== 'function' || typeof document.createRange !== 'function') return;
     const sel = window.getSelection();
     if (!sel) return;
+    const paragraphs = editor.querySelectorAll?.('p');
+    const target = paragraphs && paragraphs.length > 0 ? paragraphs[paragraphs.length - 1] : editor;
     const range = document.createRange();
-    range.selectNodeContents(editor);
+    range.selectNodeContents(target);
     range.collapse(false);
     sel.removeAllRanges();
     sel.addRange(range);
   }
 
   async function insertSingleMentionTool(editor, toolName) {
-    moveCaretToMentionSlot(editor);
+    const targetNorm = normalizeMentionName(toolName);
+    const { addedGuardSpace } = await moveCaretToMentionSlot(editor);
     const chipsBefore = countAttachedMentions(editor);
     let typedChars = 1;
     insertEditorText(editor, '@');
 
-    let panel = await pollForValue(() => findMentionPanel(), [35, 55, 80, 110, 150, 200]);
+    let panel = await pollForValue(() => findMentionPanel(), [35, 55, 80, 110, 150, 200, 250]);
     if (!panel) {
       deleteEditorCharsBeforeCaret(editor, typedChars);
+      if (addedGuardSpace) deleteEditorCharsBeforeCaret(editor, 1);
       return false;
     }
 
@@ -7469,22 +7758,31 @@
       itemBtn = await pollForValue(() => {
         const livePanel = findMentionPanel();
         return livePanel ? findMentionMenuItem(livePanel, toolName) : null;
-      }, [45, 75, 110, 150]);
+      }, [45, 75, 110, 150, 200]);
     }
 
     if (!itemBtn) {
       deleteEditorCharsBeforeCaret(editor, typedChars);
-      await waitMs(40);
+      await nextMentionFrame(24);
       return false;
     }
 
     itemBtn.click?.();
-    await pollForValue(
-      () => (!findMentionPanel() || countAttachedMentions(editor) > chipsBefore ? true : null),
-      [35, 55, 80, 110, 150]
+    const attachedOk = Boolean(
+      await pollForValue(
+        () =>
+          getAttachedMentionTitles(editor).has(targetNorm) || countAttachedMentions(editor) > chipsBefore
+            ? true
+            : null,
+        [35, 55, 80, 110, 150, 200]
+      )
     );
-    await waitMs(45);
-    return true;
+    await pollForValue(() => (!findMentionPanel() ? true : null), [25, 45, 70]);
+    if (attachedOk && addedGuardSpace) {
+      await collapseDuplicateSpaceAfterLeadingChips(editor);
+    }
+    await nextMentionFrame(24);
+    return attachedOk;
   }
 
   async function insertQuickMentionTools(toolNames) {
