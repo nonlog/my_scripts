@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.0.7
-// @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
+// @version      2.1.0
+// @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
 // @supportURL   https://github.com/nonlog/my_scripts/issues
@@ -36,6 +36,8 @@
     'gxu-project-modal',
     'gxu-project-actions-menu',
     'gxu-nav-connectors-item',
+    'gxu-quick-mention-btn',
+    'gxu-quick-mention-menu',
   ]) {
     document.getElementById(staleId)?.remove?.();
   }
@@ -86,6 +88,8 @@
     autoHigh: 'gxu_ut_auto_high_thinking_v1', // '1' | '0'
     replaceNotebooks: 'gxu_ut_replace_notebooks_v1', // '1' | '0'
     compactTopNav: 'gxu_ut_compact_top_nav_v1', // '1' | '0'
+    quickMentionEnabled: 'gxu_ut_quick_mention_enabled_v1', // '1' | '0'
+    quickMentionPresets: 'gxu_ut_quick_mention_presets_v1',
     webdav: 'gxu_ut_webdav_cfg_v1',
     cachePrefix: 'gxu_ut_quota_cache_v1_',
     bookmarksPrefix: 'gxu_ut_bookmarks_v1_',
@@ -246,6 +250,7 @@
     for (const item of document.querySelectorAll('#gxu-menu-export-md, #gxu-menu-project-item, #gxu-menu-project-remove')) item.remove();
     syncMenuExportItem();
     syncMenuProjectItem();
+    syncQuickMentionButton();
   }
 
   function getAccountIndex(href = location.href) {
@@ -1019,7 +1024,9 @@
       }
 
       html.gxu-auto-thinking-stealth .cdk-overlay-container,
-      html.gxu-auto-thinking-stealth [data-base-ui-portal] {
+      html.gxu-auto-thinking-stealth [data-base-ui-portal],
+      html.gxu-quick-mention-stealth .cdk-overlay-pane.at-mentions-menu-redesign-panel,
+      html.gxu-quick-mention-stealth #at-mentions-v2-panel {
         opacity: 0 !important;
         pointer-events: none !important;
       }
@@ -1779,6 +1786,135 @@
 
       html[data-gxu-theme="dark"] .gxu-modal-btn[data-primary="true"] {
         color: #062e6f;
+      }
+
+      .leading-actions-wrapper:has(#gxu-quick-mention-btn) {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 2px;
+        width: auto !important;
+      }
+
+      .gxu-quick-mention-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        border: none;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--gxu-text-secondary);
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
+        font-family: var(--gxu-font);
+      }
+
+      .gxu-quick-mention-btn:hover {
+        background: var(--gxu-surface-hover);
+        color: var(--gxu-text-primary);
+      }
+
+      .gxu-quick-mention-btn[data-open="true"] {
+        background: var(--gxu-surface-hover);
+        color: var(--gxu-accent-5h);
+      }
+
+      .gxu-quick-mention-btn[data-active="true"] {
+        color: var(--gxu-accent-5h);
+      }
+
+      .gxu-quick-mention-btn[data-busy="true"] {
+        opacity: 0.65;
+        pointer-events: none;
+      }
+
+      .gxu-quick-mention-btn[data-done="true"] {
+        color: #188038;
+        background: rgba(24, 128, 56, 0.12);
+      }
+
+      html[data-gxu-theme="dark"] .gxu-quick-mention-btn[data-done="true"] {
+        color: #81c995;
+        background: rgba(129, 201, 149, 0.16);
+      }
+
+      .gxu-quick-mention-btn svg {
+        display: block;
+        width: 18px;
+        height: 18px;
+        pointer-events: none;
+      }
+
+      .gxu-quick-mention-menu {
+        min-width: 248px;
+        max-width: 310px;
+      }
+
+      .gxu-qm-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 14px 4px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--gxu-text-secondary);
+        letter-spacing: 0.2px;
+      }
+
+      .gxu-qm-item-body {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+        flex: 1;
+      }
+
+      .gxu-qm-sub {
+        font-size: 11px;
+        color: var(--gxu-text-secondary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .gxu-qm-kbd {
+        font-size: 10px;
+        font-weight: 500;
+        color: var(--gxu-text-secondary);
+        border: 1px solid var(--gxu-border);
+        border-radius: 6px;
+        padding: 1px 5px;
+        flex-shrink: 0;
+      }
+
+      .gxu-qm-textarea {
+        width: 100%;
+        min-height: 108px;
+        padding: 10px 12px;
+        border: 1px solid var(--gxu-border);
+        border-radius: 12px;
+        background: transparent;
+        color: var(--gxu-text-primary);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12.5px;
+        line-height: 1.5;
+        resize: vertical;
+        box-sizing: border-box;
+        outline: none;
+      }
+
+      .gxu-qm-textarea:focus {
+        border-color: var(--gxu-accent-5h);
+      }
+
+      .gxu-qm-hint {
+        font-size: 12px;
+        color: var(--gxu-text-secondary);
+        line-height: 1.45;
+        margin-top: -6px;
       }
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -5454,8 +5590,20 @@
       openWebDavModal();
     });
 
+    const quickMentionOn = isQuickMentionEnabled();
+    const quickMentionBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      makeQuickMentionAtSvg(18),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('Quick @ tools button', '快捷 @ 工具按钮') }),
+      quickMentionOn ? h('span', { className: 'gxu-fm-check' }, [makeLumiUiSvg('check', 18)]) : null,
+    ]);
+    quickMentionBtn.addEventListener('click', () => {
+      setQuickMentionEnabled(!quickMentionOn);
+      closeProjectPopups();
+    });
+
     projectActionsMenuEl.appendChild(replaceBtn);
     projectActionsMenuEl.appendChild(compactNavBtn);
+    projectActionsMenuEl.appendChild(quickMentionBtn);
     projectActionsMenuEl.appendChild(webdavBtn);
     if (webdavCfg.enabled && webdavCfg.url) {
       const syncNowBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
@@ -6937,6 +7085,764 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Quick @ Connector Preset Button & Native Mention Chip Inserter
+  // ---------------------------------------------------------------------------
+
+  const DEFAULT_QUICK_MENTION_PRESETS = [
+    { id: 'dual', label: 'Executor + Gemini Dev', tools: ['Executor', 'Gemini Dev'] },
+    { id: 'executor', label: 'Executor', tools: ['Executor'] },
+    { id: 'gemini_dev', label: 'Gemini Dev', tools: ['Gemini Dev'] },
+  ];
+
+  let quickMentionBtnEl = null;
+  let quickMentionMenuEl = null;
+  let quickMentionInFlight = false;
+  let quickMentionLongPressTimer = null;
+  let quickMentionLongPressFired = false;
+  let quickMentionDoneTimer = null;
+
+  function normalizeMentionName(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/^@+/, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+  }
+
+  function cloneDefaultQuickMentionPresets() {
+    return DEFAULT_QUICK_MENTION_PRESETS.map((p) => ({
+      id: p.id,
+      label: p.label,
+      tools: [...p.tools],
+    }));
+  }
+
+  function normalizeQuickMentionPresets(raw) {
+    if (!Array.isArray(raw)) return cloneDefaultQuickMentionPresets();
+    const out = [];
+    const seen = new Set();
+    for (let i = 0; i < raw.length; i++) {
+      const entry = raw[i];
+      if (!entry || typeof entry !== 'object') continue;
+      const tools = Array.isArray(entry.tools)
+        ? entry.tools.map((t) => String(t || '').replace(/^@+/, '').trim()).filter(Boolean)
+        : [];
+      const dedupTools = [];
+      const seenTools = new Set();
+      for (const t of tools) {
+        const key = normalizeMentionName(t);
+        if (!key || seenTools.has(key)) continue;
+        seenTools.add(key);
+        dedupTools.push(t);
+      }
+      if (dedupTools.length === 0) continue;
+      const label = String(entry.label || '').trim() || dedupTools.join(' + ');
+      const id = String(entry.id || `preset_${i + 1}`).trim() || `preset_${i + 1}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({ id, label, tools: dedupTools });
+    }
+    return out.length > 0 ? out : cloneDefaultQuickMentionPresets();
+  }
+
+  function isQuickMentionEnabled() {
+    const raw = safeGetStorage(STORAGE_KEYS.quickMentionEnabled);
+    if (raw === '0' || raw === 'false') return false;
+    return true;
+  }
+
+  function setQuickMentionEnabled(enabled) {
+    safeSetStorage(STORAGE_KEYS.quickMentionEnabled, enabled ? '1' : '0');
+    if (!enabled) closeQuickMentionMenu();
+    syncQuickMentionButton();
+  }
+
+  function loadQuickMentionPresets() {
+    const raw = safeGetStorage(STORAGE_KEYS.quickMentionPresets);
+    if (!raw) return cloneDefaultQuickMentionPresets();
+    try {
+      return normalizeQuickMentionPresets(JSON.parse(raw));
+    } catch {
+      return cloneDefaultQuickMentionPresets();
+    }
+  }
+
+  function saveQuickMentionPresets(presets) {
+    const normalized = normalizeQuickMentionPresets(presets);
+    safeSetStorage(STORAGE_KEYS.quickMentionPresets, JSON.stringify(normalized));
+    updateQuickMentionButtonState();
+    return normalized;
+  }
+
+  function parseQuickMentionPresetsText(text) {
+    const lines = String(text || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const parsed = [];
+    lines.forEach((line, idx) => {
+      const colonIdx = line.indexOf(':');
+      const cnColonIdx = line.indexOf('：');
+      const splitIdx =
+        colonIdx >= 0 && cnColonIdx >= 0
+          ? Math.min(colonIdx, cnColonIdx)
+          : Math.max(colonIdx, cnColonIdx);
+      let label = '';
+      let toolsPart = line;
+      if (splitIdx > 0) {
+        label = line.slice(0, splitIdx).trim();
+        toolsPart = line.slice(splitIdx + 1).trim();
+      }
+      const tools = toolsPart
+        .split(/[,，+|]+/)
+        .map((t) => t.trim().replace(/^@+/, '').replace(/\s+/g, ' ').trim())
+        .filter(Boolean);
+      if (tools.length === 0) return;
+      parsed.push({
+        id: `preset_${idx + 1}`,
+        label: label || tools.join(' + '),
+        tools,
+      });
+    });
+    return normalizeQuickMentionPresets(parsed);
+  }
+
+  function formatQuickMentionPresetsText(presets) {
+    return normalizeQuickMentionPresets(presets)
+      .map((p) => `${p.label}: ${p.tools.join(', ')}`)
+      .join('\n');
+  }
+
+  function makeQuickMentionAtSvg(size = 18) {
+    return svg(
+      'svg',
+      {
+        viewBox: '0 0 24 24',
+        width: String(size),
+        height: String(size),
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '1.9',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'aria-hidden': 'true',
+      },
+      [
+        svg('circle', { cx: '12', cy: '12', r: '4' }),
+        svg('path', { d: 'M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94' }),
+      ]
+    );
+  }
+
+  function findComposerInputArea() {
+    return (
+      document.querySelector('input-area-v2') ||
+      document.querySelector('.input-area-container') ||
+      findComposerEditor()?.closest?.('fieldset, .text-input-field, form, [class*="input-area"]') ||
+      null
+    );
+  }
+
+  function findComposerEditor() {
+    return (
+      document.querySelector('input-area-v2 .ql-editor[contenteditable="true"]') ||
+      document.querySelector('rich-textarea .ql-editor[contenteditable="true"]') ||
+      document.querySelector('[role="textbox"][contenteditable="true"]') ||
+      null
+    );
+  }
+
+  function getAttachedMentionTitles(editor = findComposerEditor()) {
+    const titles = new Set();
+    if (!editor?.querySelectorAll) return titles;
+    const chips = editor.querySelectorAll('[data-at-mention-chip="true"], .inline-chip[data-chip-raw-text], .inline-chip-pill');
+    for (const chip of chips) {
+      const label =
+        chip.getAttribute?.('data-doc-chip-title') ||
+        chip.querySelector?.('.inline-chip-label')?.textContent ||
+        (chip.getAttribute?.('data-chip-raw-text') || '').replace(/^@+/, '');
+      const norm = normalizeMentionName(label);
+      if (norm) titles.add(norm);
+    }
+    return titles;
+  }
+
+  function countAttachedMentions(editor = findComposerEditor()) {
+    if (!editor?.querySelectorAll) return 0;
+    return editor.querySelectorAll('[data-at-mention-chip="true"], .inline-chip[data-chip-raw-text]').length;
+  }
+
+  function findMentionPanel() {
+    const direct = document.getElementById('at-mentions-v2-panel');
+    if (direct) return direct;
+    const panels = document.querySelectorAll?.(
+      '.cdk-overlay-pane.at-mentions-menu-redesign-panel [role="menu"], .at-mentions-v2-panel, [role="menu"]'
+    ) || [];
+    for (const p of panels) {
+      if (p.querySelector?.('button.at-mentions-v2-item, [data-item-key], [role="menuitem"]')) {
+        if (p.id === 'at-mentions-v2-panel' || p.classList?.contains?.('at-mentions-v2-panel') || p.querySelector?.('button.at-mentions-v2-item')) {
+          return p;
+        }
+      }
+    }
+    return null;
+  }
+
+  function findMentionMenuItem(panel, toolName) {
+    if (!panel) return null;
+    const target = normalizeMentionName(toolName);
+    if (!target) return null;
+    const buttons = Array.from(
+      panel.querySelectorAll?.('button.at-mentions-v2-item, button[role="menuitem"], [role="option"]') || []
+    );
+    let partialMatch = null;
+    for (const btn of buttons) {
+      const titleText = btn.querySelector?.('.at-mentions-v2-item-title')?.textContent || '';
+      const ariaHead = (btn.getAttribute?.('aria-label') || '').split(',')[0] || '';
+      const key = btn.getAttribute?.('data-item-key') || '';
+      const keyTail = key.includes('::') ? key.split('::').pop() : '';
+      const candidates = [titleText, ariaHead, keyTail, btn.textContent || '']
+        .map(normalizeMentionName)
+        .filter(Boolean);
+      if (candidates.some((c) => c === target)) {
+        return btn;
+      }
+      if (!partialMatch && candidates.some((c) => c.includes(target))) {
+        partialMatch = btn;
+      }
+    }
+    return partialMatch;
+  }
+
+  function insertEditorText(editor, text) {
+    if (!editor) return false;
+    editor.focus?.();
+    try {
+      if (typeof document.execCommand === 'function' && document.execCommand('insertText', false, text)) {
+        return true;
+      }
+    } catch {
+      // Fallback below
+    }
+    try {
+      if (typeof InputEvent === 'function') {
+        editor.dispatchEvent?.(
+          new InputEvent('beforeinput', {
+            bubbles: true,
+            cancelable: true,
+            inputType: 'insertText',
+            data: text,
+          })
+        );
+      }
+    } catch {
+      // Ignore
+    }
+    const targetBlock = editor.querySelector?.('p') || editor;
+    if (typeof document.createTextNode === 'function' && targetBlock.appendChild) {
+      targetBlock.appendChild(document.createTextNode(text));
+    } else {
+      targetBlock.textContent = (targetBlock.textContent || '') + text;
+    }
+    try {
+      editor.dispatchEvent?.(
+        typeof InputEvent === 'function'
+          ? new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text })
+          : new Event('input', { bubbles: true })
+      );
+    } catch {
+      // Ignore
+    }
+    return true;
+  }
+
+  function deleteEditorCharsBeforeCaret(editor, count) {
+    if (!editor || count <= 0) return;
+    editor.focus?.();
+    if (typeof document.execCommand === 'function') {
+      for (let i = 0; i < count; i++) {
+        try {
+          document.execCommand('delete', false);
+        } catch {
+          break;
+        }
+      }
+      return;
+    }
+    const targetBlock = editor.querySelector?.('p') || editor;
+    const cur = targetBlock.textContent || '';
+    if (cur.length >= count) {
+      targetBlock.textContent = cur.slice(0, cur.length - count);
+    }
+  }
+
+  function moveCaretToMentionSlot(editor) {
+    if (!editor) return;
+    editor.focus?.();
+    if (typeof window.getSelection !== 'function' || typeof document.createRange !== 'function') return;
+    const sel = window.getSelection();
+    if (!sel) return;
+
+    const firstP = editor.querySelector?.('p') || editor;
+    const childNodes = Array.from(firstP.childNodes || []);
+    let insertIdx = 0;
+    let sawChip = false;
+    while (insertIdx < childNodes.length) {
+      const node = childNodes[insertIdx];
+      if (node.nodeType === 1 && node.classList?.contains?.('inline-chip')) {
+        sawChip = true;
+        insertIdx++;
+        continue;
+      }
+      if (sawChip && node.nodeType === 3 && /^\s+$/.test(node.textContent || '')) {
+        insertIdx++;
+        continue;
+      }
+      break;
+    }
+
+    const range = document.createRange();
+    if (childNodes.length === 0) {
+      range.selectNodeContents(firstP);
+      range.collapse(false);
+    } else if (insertIdx >= childNodes.length) {
+      range.selectNodeContents(firstP);
+      range.collapse(false);
+    } else {
+      range.setStart(firstP, insertIdx);
+      range.collapse(true);
+    }
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    // If inserting before non-whitespace text, make sure there is a space separating '@' from the existing text
+    const nextNode = childNodes[insertIdx];
+    const nextText = nextNode?.nodeType === 3 ? nextNode.textContent || '' : nextNode?.textContent || '';
+    if (nextText && !/^\s/.test(nextText)) {
+      insertEditorText(editor, ' ');
+      const updated = window.getSelection();
+      if (updated && updated.rangeCount > 0) {
+        const curRange = updated.getRangeAt(0);
+        if (curRange.startContainer?.nodeType === 3 && curRange.startOffset > 0) {
+          const backRange = document.createRange();
+          backRange.setStart(curRange.startContainer, curRange.startOffset - 1);
+          backRange.collapse(true);
+          updated.removeAllRanges();
+          updated.addRange(backRange);
+        }
+      }
+    }
+  }
+
+  function moveCaretToEnd(editor) {
+    if (!editor) return;
+    editor.focus?.();
+    if (typeof window.getSelection !== 'function' || typeof document.createRange !== 'function') return;
+    const sel = window.getSelection();
+    if (!sel) return;
+    const range = document.createRange();
+    range.selectNodeContents(editor);
+    range.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  async function insertSingleMentionTool(editor, toolName) {
+    moveCaretToMentionSlot(editor);
+    const chipsBefore = countAttachedMentions(editor);
+    let typedChars = 1;
+    insertEditorText(editor, '@');
+
+    let panel = await pollForValue(() => findMentionPanel(), [35, 55, 80, 110, 150, 200]);
+    if (!panel) {
+      deleteEditorCharsBeforeCaret(editor, typedChars);
+      return false;
+    }
+
+    let itemBtn = findMentionMenuItem(panel, toolName);
+    if (!itemBtn) {
+      // Filter the mention list by typing the connector name so virtualized/long lists surface it
+      insertEditorText(editor, toolName);
+      typedChars += toolName.length;
+      itemBtn = await pollForValue(() => {
+        const livePanel = findMentionPanel();
+        return livePanel ? findMentionMenuItem(livePanel, toolName) : null;
+      }, [45, 75, 110, 150]);
+    }
+
+    if (!itemBtn) {
+      deleteEditorCharsBeforeCaret(editor, typedChars);
+      await waitMs(40);
+      return false;
+    }
+
+    itemBtn.click?.();
+    await pollForValue(
+      () => (!findMentionPanel() || countAttachedMentions(editor) > chipsBefore ? true : null),
+      [35, 55, 80, 110, 150]
+    );
+    await waitMs(45);
+    return true;
+  }
+
+  async function insertQuickMentionTools(toolNames) {
+    const requested = (Array.isArray(toolNames) ? toolNames : [])
+      .map((t) => String(t || '').replace(/^@+/, '').trim())
+      .filter(Boolean);
+    if (requested.length === 0) return { ok: false, reason: 'empty', inserted: [], skipped: [], missing: [] };
+    if (quickMentionInFlight) return { ok: false, reason: 'busy', inserted: [], skipped: [], missing: [] };
+
+    const editor = findComposerEditor();
+    if (!editor) return { ok: false, reason: 'no_editor', inserted: [], skipped: [], missing: requested };
+
+    closeQuickMentionMenu();
+    const existing = getAttachedMentionTitles(editor);
+    const skipped = [];
+    const pending = [];
+    for (const name of requested) {
+      const norm = normalizeMentionName(name);
+      if (existing.has(norm)) {
+        skipped.push(name);
+      } else {
+        existing.add(norm);
+        pending.push(name);
+      }
+    }
+
+    if (pending.length === 0) {
+      moveCaretToEnd(editor);
+      flashQuickMentionDone();
+      updateQuickMentionButtonState();
+      return { ok: true, inserted: [], skipped, missing: [] };
+    }
+
+    quickMentionInFlight = true;
+    setAttrIfChanged(quickMentionBtnEl, 'data-busy', 'true');
+    document.documentElement?.classList?.add('gxu-quick-mention-stealth');
+
+    const inserted = [];
+    const missing = [];
+    try {
+      for (const toolName of pending) {
+        const ok = await insertSingleMentionTool(editor, toolName);
+        if (ok) inserted.push(toolName);
+        else missing.push(toolName);
+      }
+      moveCaretToEnd(editor);
+    } finally {
+      document.documentElement?.classList?.remove('gxu-quick-mention-stealth');
+      quickMentionInFlight = false;
+      setAttrIfChanged(quickMentionBtnEl, 'data-busy', 'false');
+      updateQuickMentionButtonState();
+    }
+
+    if (inserted.length > 0 && missing.length === 0) {
+      flashQuickMentionDone();
+    }
+    return { ok: missing.length === 0, inserted, skipped, missing };
+  }
+
+  function flashQuickMentionDone() {
+    if (!quickMentionBtnEl) return;
+    if (quickMentionDoneTimer) clearTimeout(quickMentionDoneTimer);
+    setAttrIfChanged(quickMentionBtnEl, 'data-done', 'true');
+    quickMentionDoneTimer = setTimeout(() => {
+      setAttrIfChanged(quickMentionBtnEl, 'data-done', 'false');
+    }, 650);
+  }
+
+  function updateQuickMentionButtonState() {
+    if (!quickMentionBtnEl) return;
+    const attached = getAttachedMentionTitles();
+    const presets = loadQuickMentionPresets();
+    const primaryTools = presets[0]?.tools || [];
+    const hasAllPrimary =
+      primaryTools.length > 0 && primaryTools.every((t) => attached.has(normalizeMentionName(t)));
+    const hasAny = attached.size > 0;
+    setAttrIfChanged(quickMentionBtnEl, 'data-active', hasAllPrimary || hasAny ? 'true' : 'false');
+  }
+
+  function closeQuickMentionMenu() {
+    if (quickMentionMenuEl) {
+      setAttrIfChanged(quickMentionMenuEl, 'data-open', 'false');
+    }
+    if (quickMentionBtnEl) {
+      setAttrIfChanged(quickMentionBtnEl, 'data-open', 'false');
+      setAttrIfChanged(quickMentionBtnEl, 'aria-expanded', 'false');
+    }
+  }
+
+  function ensureQuickMentionMenuDOM() {
+    if (!quickMentionMenuEl) {
+      quickMentionMenuEl = h('div', {
+        className: 'gxu-floating-menu gxu-quick-mention-menu',
+        id: 'gxu-quick-mention-menu',
+        role: 'menu',
+        'data-open': 'false',
+      });
+      quickMentionMenuEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+      quickMentionMenuEl.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      quickMentionMenuEl.addEventListener('click', (e) => e.stopPropagation());
+    }
+    if (document.body && quickMentionMenuEl.parentElement !== document.body) {
+      document.body.appendChild(quickMentionMenuEl);
+    }
+  }
+
+  function openQuickMentionPresetsModal() {
+    ensureProjectFloatingDOM();
+    closeQuickMentionMenu();
+    closeProjectPopups();
+    clearChildren(projectModalBackdropEl);
+
+    const presets = loadQuickMentionPresets();
+    const textarea = h('textarea', {
+      className: 'gxu-qm-textarea',
+      id: 'gxu-qm-presets-input',
+      spellcheck: 'false',
+      placeholder: 'Executor + Gemini Dev: Executor, Gemini Dev\nExecutor: Executor\nGemini Dev: Gemini Dev',
+    });
+    textarea.value = formatQuickMentionPresetsText(presets);
+
+    const closeModal = () => {
+      projectModalBackdropEl.setAttribute('data-open', 'false');
+    };
+
+    const resetBtn = h('button', {
+      type: 'button',
+      className: 'gxu-modal-btn',
+      textContent: uiText('Reset defaults', '恢复默认'),
+    });
+    resetBtn.addEventListener('click', () => {
+      textarea.value = formatQuickMentionPresetsText(cloneDefaultQuickMentionPresets());
+      textarea.focus?.();
+    });
+
+    const cancelBtn = h('button', {
+      type: 'button',
+      className: 'gxu-modal-btn',
+      textContent: uiText('Cancel', '取消'),
+    });
+    cancelBtn.addEventListener('click', closeModal);
+
+    const saveBtn = h('button', {
+      type: 'button',
+      className: 'gxu-modal-btn',
+      'data-primary': 'true',
+      textContent: uiText('Save', '保存'),
+    });
+    saveBtn.addEventListener('click', () => {
+      saveQuickMentionPresets(parseQuickMentionPresetsText(textarea.value));
+      closeModal();
+    });
+
+    const card = h('div', { className: 'gxu-modal-card', role: 'dialog', 'aria-modal': 'true' }, [
+      h('div', { className: 'gxu-modal-title', textContent: uiText('Quick @ tool presets', '快捷 @ 工具预设') }),
+      h('div', {
+        className: 'gxu-qm-hint',
+        textContent: uiText(
+          'One preset per line: Label: Tool 1, Tool 2. Line 1 is the default for long-press / right-click.',
+          '每行一条预设，格式为「名称: 工具1, 工具2」。第 1 行作为长按 / 右键默认预设。'
+        ),
+      }),
+      textarea,
+      h('div', { className: 'gxu-modal-actions' }, [resetBtn, cancelBtn, saveBtn]),
+    ]);
+    card.addEventListener('pointerdown', (e) => e.stopPropagation());
+    card.addEventListener('click', (e) => e.stopPropagation());
+
+    projectModalBackdropEl.appendChild(card);
+    projectModalBackdropEl.setAttribute('data-open', 'true');
+    setTimeout(() => textarea.focus?.(), 20);
+  }
+
+  function openQuickMentionMenu(anchorRect) {
+    ensureQuickMentionMenuDOM();
+    closeProjectPopups();
+    clearChildren(quickMentionMenuEl);
+
+    const presets = loadQuickMentionPresets();
+    const attached = getAttachedMentionTitles();
+
+    quickMentionMenuEl.appendChild(
+      h('div', { className: 'gxu-qm-header' }, [
+        h('span', { textContent: uiText('Quick @ connectors', '快捷 @ 连接器') }),
+        h('span', { textContent: uiText('Long-press = #1', '长按 = 第1项') }),
+      ])
+    );
+
+    presets.forEach((preset, idx) => {
+      const allAttached =
+        preset.tools.length > 0 && preset.tools.every((t) => attached.has(normalizeMentionName(t)));
+      const subText = preset.tools.map((t) => `@${t}`).join('  ');
+      const itemBtn = h(
+        'button',
+        {
+          type: 'button',
+          className: 'gxu-fm-item',
+          role: 'menuitem',
+          'data-preset-id': preset.id,
+        },
+        [
+          makeProjectIconSvg('extension', 'currentColor', 18),
+          h('span', { className: 'gxu-qm-item-body' }, [
+            h('span', { className: 'gxu-fm-label', textContent: preset.label }),
+            h('span', { className: 'gxu-qm-sub', textContent: subText }),
+          ]),
+          allAttached
+            ? h('span', { className: 'gxu-fm-check' }, [makeLumiUiSvg('check', 16)])
+            : idx < 9
+              ? h('span', { className: 'gxu-qm-kbd', textContent: `Alt+${idx + 1}` })
+              : null,
+        ]
+      );
+      itemBtn.addEventListener('click', () => {
+        insertQuickMentionTools(preset.tools);
+      });
+      quickMentionMenuEl.appendChild(itemBtn);
+    });
+
+    quickMentionMenuEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
+
+    const manageBtn = h('button', { type: 'button', className: 'gxu-fm-item', role: 'menuitem' }, [
+      makeLumiUiSvg('edit', 18),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('Customize presets…', '自定义预设…') }),
+    ]);
+    manageBtn.addEventListener('click', () => {
+      openQuickMentionPresetsModal();
+    });
+    quickMentionMenuEl.appendChild(manageBtn);
+
+    setAttrIfChanged(quickMentionMenuEl, 'data-open', 'true');
+    if (quickMentionBtnEl) {
+      setAttrIfChanged(quickMentionBtnEl, 'data-open', 'true');
+      setAttrIfChanged(quickMentionBtnEl, 'aria-expanded', 'true');
+    }
+    positionFloatingMenu(quickMentionMenuEl, anchorRect || quickMentionBtnEl?.getBoundingClientRect?.());
+  }
+
+  function createQuickMentionButtonDOM() {
+    if (quickMentionBtnEl) return quickMentionBtnEl;
+    quickMentionBtnEl = h(
+      'button',
+      {
+        type: 'button',
+        id: 'gxu-quick-mention-btn',
+        className: 'gxu-quick-mention-btn',
+        'aria-label': uiText('Quick @ tools', '快捷 @ 工具'),
+        'aria-haspopup': 'menu',
+        'aria-expanded': 'false',
+        title: uiText(
+          'Quick @ tools · Click: presets · Long-press / Right-click: default preset',
+          '快捷 @ 工具 · 单击选预设 · 长按 / 右键插默认预设'
+        ),
+      },
+      [makeQuickMentionAtSvg(18)]
+    );
+
+    quickMentionBtnEl.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    quickMentionBtnEl.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (e.button && e.button !== 0) return;
+      quickMentionLongPressFired = false;
+      if (quickMentionLongPressTimer) clearTimeout(quickMentionLongPressTimer);
+      quickMentionLongPressTimer = setTimeout(() => {
+        quickMentionLongPressTimer = null;
+        quickMentionLongPressFired = true;
+        const primary = loadQuickMentionPresets()[0];
+        if (primary) insertQuickMentionTools(primary.tools);
+      }, 420);
+    });
+
+    const cancelLongPress = () => {
+      if (quickMentionLongPressTimer) {
+        clearTimeout(quickMentionLongPressTimer);
+        quickMentionLongPressTimer = null;
+      }
+    };
+    quickMentionBtnEl.addEventListener('pointerup', cancelLongPress);
+    quickMentionBtnEl.addEventListener('pointercancel', cancelLongPress);
+    quickMentionBtnEl.addEventListener('pointerleave', cancelLongPress);
+
+    quickMentionBtnEl.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelLongPress();
+      const primary = loadQuickMentionPresets()[0];
+      if (primary) insertQuickMentionTools(primary.tools);
+    });
+
+    quickMentionBtnEl.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (quickMentionLongPressFired) {
+        quickMentionLongPressFired = false;
+        return;
+      }
+      const isOpen = quickMentionMenuEl?.getAttribute('data-open') === 'true';
+      if (isOpen) {
+        closeQuickMentionMenu();
+      } else {
+        openQuickMentionMenu(quickMentionBtnEl.getBoundingClientRect?.());
+      }
+    });
+
+    return quickMentionBtnEl;
+  }
+
+  function syncQuickMentionButton() {
+    if (!isQuickMentionEnabled()) {
+      quickMentionBtnEl?.remove?.();
+      closeQuickMentionMenu();
+      return false;
+    }
+
+    const inputArea = findComposerInputArea();
+    const editor = findComposerEditor();
+    if (!inputArea || !editor) {
+      return false;
+    }
+
+    const btn = createQuickMentionButtonDOM();
+    setAttrIfChanged(
+      btn,
+      'title',
+      uiText(
+        'Quick @ tools · Click: presets · Long-press / Right-click: default preset',
+        '快捷 @ 工具 · 单击选预设 · 长按 / 右键插默认预设'
+      )
+    );
+    setAttrIfChanged(btn, 'aria-label', uiText('Quick @ tools', '快捷 @ 工具'));
+
+    const leadingHost = inputArea.querySelector?.('.leading-actions-wrapper');
+    const fallbackHost =
+      leadingHost ||
+      inputArea.querySelector?.('.input-buttons-wrapper-bottom') ||
+      inputArea.querySelector?.('.trailing-actions-wrapper');
+
+    if (!fallbackHost) return false;
+
+    if (leadingHost) {
+      if (btn.parentElement !== leadingHost) {
+        leadingHost.appendChild(btn);
+      }
+    } else if (btn.parentElement !== fallbackHost) {
+      fallbackHost.insertBefore(btn, fallbackHost.firstChild || null);
+    }
+
+    updateQuickMentionButtonState();
+    return true;
+  }
+
   function isOwnNode(node) {
     if (!node) return false;
     if (
@@ -6948,10 +7854,14 @@
       node === projectPickerEl ||
       node === projectActionsMenuEl ||
       node === projectModalBackdropEl ||
+      node === quickMentionBtnEl ||
+      node === quickMentionMenuEl ||
       node.id === 'gxu-menu-export-md' ||
       node.id === 'gxu-menu-project-item' ||
       node.id === 'gxu-menu-project-remove' ||
       node.id === 'gxu-nav-connectors-item' ||
+      node.id === 'gxu-quick-mention-btn' ||
+      node.id === 'gxu-quick-mention-menu' ||
       node.getAttribute?.('data-gxu-connectors-row') === 'true' ||
       node.id === STYLE_ID ||
       node.getAttribute?.('data-gxu-more-folded') === 'true' ||
@@ -6967,7 +7877,9 @@
       projectsSectionEl?.contains?.(node) ||
       projectPickerEl?.contains?.(node) ||
       projectActionsMenuEl?.contains?.(node) ||
-      projectModalBackdropEl?.contains?.(node)
+      projectModalBackdropEl?.contains?.(node) ||
+      quickMentionBtnEl?.contains?.(node) ||
+      quickMentionMenuEl?.contains?.(node)
     );
   }
 
@@ -7052,6 +7964,7 @@
       syncMenuExportItem();
       syncMenuProjectItem();
       syncMoreNavPopup();
+      syncQuickMentionButton();
       checkGenerationTransition();
       if (!navigated) {
         ensureHighThinkingLevel();
@@ -7070,6 +7983,7 @@
 
     mountQuotaWidget();
     mountProjectsSection();
+    syncQuickMentionButton();
     syncWorkspaceModeUI();
     renderQuotaUI();
     syncTimeline();
@@ -7150,6 +8064,13 @@
         ) {
           closeProjectPopups();
         }
+        if (
+          target &&
+          !quickMentionMenuEl?.contains?.(target) &&
+          !quickMentionBtnEl?.contains?.(target)
+        ) {
+          closeQuickMentionMenu();
+        }
         // Capture which sidebar conversation's ⋯ button was clicked so syncMenuProjectItem knows its target
         const row = target?.closest?.('[data-test-id="conversation"], gem-nav-list-item');
         if (row && !projectsSectionEl?.contains?.(row)) {
@@ -7165,8 +8086,30 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         closeProjectPopups();
+        closeQuickMentionMenu();
         if (projectModalBackdropEl?.getAttribute('data-open') === 'true') {
           projectModalBackdropEl.setAttribute('data-open', 'false');
+        }
+        return;
+      }
+      if (
+        isQuickMentionEnabled() &&
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        /^[1-9]$/.test(String(e.key || ''))
+      ) {
+        const editor = findComposerEditor();
+        const active = document.activeElement;
+        if (editor && (!active || active === document.body || editor.contains?.(active) || findComposerInputArea()?.contains?.(active))) {
+          const idx = Number(e.key) - 1;
+          const preset = loadQuickMentionPresets()[idx];
+          if (preset) {
+            e.preventDefault();
+            e.stopPropagation();
+            insertQuickMentionTools(preset.tools);
+          }
         }
       }
     });
@@ -7273,6 +8216,15 @@
       mergeProjectStates,
       PROJECT_ICONS,
       resolveProjectIconKey,
+      syncQuickMentionButton,
+      insertQuickMentionTools,
+      loadQuickMentionPresets,
+      saveQuickMentionPresets,
+      parseQuickMentionPresetsText,
+      isQuickMentionEnabled,
+      setQuickMentionEnabled,
+      getAttachedMentionTitles,
+      openQuickMentionMenu,
     });
   }
 

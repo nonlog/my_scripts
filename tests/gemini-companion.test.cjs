@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.0.7 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.1.0 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.0\.7/);
-  assert.match(metaSource, /@version\s+2\.0\.7/);
+  assert.match(scriptSource, /@version\s+2\.1\.0/);
+  assert.match(metaSource, /@version\s+2\.1\.0/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -2071,4 +2071,142 @@ test('v2.0.7 supports Angular lr26 bard-sidenav + overflow-container CSS grid + 
   assert.equal(gemMenu.children.length, 5, 'inserts 3 folded <gem-menu-item> siblings into <gem-menu> without duplicating /u/1/customize');
   const menuPaths = Array.from(gemMenu.children).map((c) => c.querySelector('a')?.getAttribute('href'));
   assert.deepEqual(menuPaths, ['library', '/images', '/daily-brief', '/u/1/customize', '/u/1/labs']);
+});
+
+test('v2.1.0 mounts quick @ connector button, inserts native chips with dedup, and persists custom presets', async () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/app' });
+
+  // Build real Gemini Web input-area-v2 composer structure
+  const inputArea = env.document.createElement('input-area-v2');
+  const leading = env.document.createElement('div');
+  leading.className = 'leading-actions-wrapper has-model-picker';
+  const plusMenu = env.document.createElement('simplified-input-menu');
+  leading.appendChild(plusMenu);
+  inputArea.appendChild(leading);
+
+  const richTextarea = env.document.createElement('rich-textarea');
+  const editor = env.document.createElement('div');
+  editor.className = 'ql-editor textarea';
+  editor.setAttribute('contenteditable', 'true');
+  editor.setAttribute('role', 'textbox');
+  const firstP = env.document.createElement('p');
+  editor.appendChild(firstP);
+  richTextarea.appendChild(editor);
+  inputArea.appendChild(richTextarea);
+  env.document.body.appendChild(inputArea);
+
+  let panelOpenCount = 0;
+  let activePanel = null;
+  const openMentionPanel = () => {
+    panelOpenCount++;
+    if (activePanel) activePanel.remove();
+    const panel = env.document.createElement('infinite-scroller');
+    panel.id = 'at-mentions-v2-panel';
+    panel.className = 'at-mentions-v2-panel';
+    panel.setAttribute('role', 'menu');
+
+    const connectors = [
+      { key: '1:custom_mcp__exec::Executor', title: 'Executor' },
+      { key: '1:custom_mcp__dev::Gemini Dev', title: 'Gemini Dev' },
+    ];
+    for (const c of connectors) {
+      const btn = env.document.createElement('button');
+      btn.className = 'at-mentions-v2-item';
+      btn.setAttribute('role', 'menuitem');
+      btn.setAttribute('data-item-key', c.key);
+      btn.setAttribute('aria-label', c.title);
+      const titleSpan = env.document.createElement('span');
+      titleSpan.className = 'at-mentions-v2-item-title';
+      titleSpan.textContent = c.title;
+      btn.appendChild(titleSpan);
+      btn.click = () => {
+        // Simulate Gemini replacing '@' with a real native data-at-mention-chip pill
+        const chip = env.document.createElement('span');
+        chip.className = 'inline-chip';
+        chip.setAttribute('data-chip-raw-text', '@' + c.title);
+        const pill = env.document.createElement('span');
+        pill.className = 'inline-chip-pill';
+        pill.setAttribute('data-at-mention-chip', 'true');
+        pill.setAttribute('data-doc-chip-title', c.title);
+        const lbl = env.document.createElement('span');
+        lbl.className = 'inline-chip-label';
+        lbl.textContent = c.title;
+        pill.appendChild(lbl);
+        chip.appendChild(pill);
+        firstP.appendChild(chip);
+        panel.remove();
+        activePanel = null;
+      };
+      panel.appendChild(btn);
+    }
+    env.document.body.appendChild(panel);
+    activePanel = panel;
+  };
+
+  env.document.execCommand = (cmd, _ui, val) => {
+    if (cmd === 'insertText') {
+      firstP.textContent = (firstP.textContent || '') + String(val || '');
+      if (val === '@') openMentionPanel();
+      return true;
+    }
+    if (cmd === 'delete') {
+      firstP.textContent = (firstP.textContent || '').slice(0, -1);
+      if (activePanel) {
+        activePanel.remove();
+        activePanel = null;
+      }
+      return true;
+    }
+    return false;
+  };
+
+  assert.equal(env.hookApi.syncQuickMentionButton(), true);
+  const btn = env.document.getElementById('gxu-quick-mention-btn');
+  assert.ok(btn, 'mounts #gxu-quick-mention-btn');
+  assert.equal(btn.parentElement, leading, 'mounts inside .leading-actions-wrapper beside + button');
+  assert.equal(env.hookApi.hasExternalMutation([{ type: 'childList', target: leading, addedNodes: [btn], removedNodes: [] }]), false);
+
+  // Default presets include Dual, Executor, Gemini Dev
+  const presets = env.hookApi.loadQuickMentionPresets();
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(presets.map((p) => p.tools))),
+    [['Executor', 'Gemini Dev'], ['Executor'], ['Gemini Dev']]
+  );
+
+  // Open menu and verify items
+  env.hookApi.openQuickMentionMenu({ left: 380, top: 180, bottom: 212 });
+  const menu = env.document.getElementById('gxu-quick-mention-menu');
+  assert.ok(menu);
+  assert.equal(menu.getAttribute('data-open'), 'true');
+  assert.equal(menu.querySelectorAll('.gxu-fm-item').length, 4, '3 presets + Customize presets item');
+
+  // Dual preset inserts both chips cleanly
+  const res1 = await env.hookApi.insertQuickMentionTools(['Executor', 'Gemini Dev']);
+  assert.equal(res1.ok, true);
+  assert.deepEqual(Array.from(res1.inserted), ['Executor', 'Gemini Dev']);
+  assert.deepEqual(Array.from(res1.skipped), []);
+  assert.equal(panelOpenCount, 2);
+  assert.equal(env.document.documentElement.classList.contains('gxu-quick-mention-stealth'), false, 'clears stealth class after run');
+
+  const attached = Array.from(env.hookApi.getAttachedMentionTitles(editor));
+  assert.deepEqual(attached, ['executor', 'gemini dev']);
+
+  // Second run deduplicates without reopening the mention panel
+  const res2 = await env.hookApi.insertQuickMentionTools(['Executor', 'Gemini Dev']);
+  assert.equal(res2.ok, true);
+  assert.deepEqual(Array.from(res2.inserted), []);
+  assert.deepEqual(Array.from(res2.skipped), ['Executor', 'Gemini Dev']);
+  assert.equal(panelOpenCount, 2, 'does not reopen panel when all tools already attached');
+
+  // Custom preset parser + save + disable toggle
+  const parsed = env.hookApi.parseQuickMentionPresetsText('My Dual: Executor, Gemini Dev\nDrive Only: @Google Drive');
+  env.hookApi.saveQuickMentionPresets(parsed);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(env.hookApi.loadQuickMentionPresets().map((p) => p.tools))),
+    [['Executor', 'Gemini Dev'], ['Google Drive']]
+  );
+
+  env.hookApi.setQuickMentionEnabled(false);
+  assert.equal(env.hookApi.isQuickMentionEnabled(), false);
+  assert.equal(env.document.getElementById('gxu-quick-mention-btn'), null, 'removes button when disabled');
 });
