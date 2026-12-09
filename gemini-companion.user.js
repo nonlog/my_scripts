@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.7
+// @version      2.2.8
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -687,7 +687,7 @@
         --gxu-pill-active-text: #041e49;
         --gxu-blue-pill-bg: #d3e3fd;
         --gxu-blue-pill-hover: #c2d7fb;
-        --gxu-blue-pill-text: #1f1f1f;
+        --gxu-blue-pill-text: #041e49;
         --gxu-tonal-bg: #d3e3fd;
         --gxu-tonal-text: #041e49;
         --gxu-border: rgba(68, 71, 70, 0.16);
@@ -713,9 +713,9 @@
         --gxu-surface-hover: rgba(255, 255, 255, 0.08);
         --gxu-pill-active: #282a2c;
         --gxu-pill-active-text: #e3e3e3;
-        --gxu-blue-pill-bg: #0842a0;
-        --gxu-blue-pill-hover: #174ea6;
-        --gxu-blue-pill-text: #e3e3e3;
+        --gxu-blue-pill-bg: #a8c7fa;
+        --gxu-blue-pill-hover: #bdd5fc;
+        --gxu-blue-pill-text: #062e6f;
         --gxu-tonal-bg: #004a77;
         --gxu-tonal-text: #c2e7ff;
         --gxu-border: rgba(255, 255, 255, 0.12);
@@ -1445,6 +1445,13 @@
       .gxu-proj-row[data-running="true"] .gxu-proj-count {
         color: var(--gxu-blue-pill-text);
         opacity: 0.82;
+      }
+
+      .gxu-proj-row[data-active="true"] .gxu-proj-icon-btn,
+      .gxu-proj-row[data-running="true"] .gxu-proj-icon-btn,
+      .gxu-proj-chat-row[data-active="true"] .gxu-proj-chat-more,
+      .gxu-proj-chat-row[data-running="true"] .gxu-proj-chat-more {
+        color: var(--gxu-blue-pill-text);
       }
 
       .gxu-proj-row-main {
