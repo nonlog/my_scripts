@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.4 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.5 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.4/);
-  assert.match(metaSource, /@version\s+2\.2\.4/);
+  assert.match(scriptSource, /@version\s+2\.2\.5/);
+  assert.match(metaSource, /@version\s+2\.2\.5/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -2552,40 +2552,80 @@ test('v2.2.4 resolves native 3-dot button from sibling inside .conversation-item
   assert.equal(fallbackMenu.querySelector('[data-danger="true"]'), null, 'fallback Delete matches native monochrome styling');
 });
 
-test('v2.2.4 highlights active/running project & chat in Google Blue, shows running spinner, and adds project icon in All', () => {
-  assert.match(scriptSource, /--gxu-blue-pill-text:\s*#a8c7fa/);
-  assert.match(scriptSource, /--gxu-blue-pill-bg:\s*rgba\(138,\s*180,\s*248,\s*0\.16\)/);
-  const env = createMiniDOM({ href: 'https://gemini.google.com/app/run1111111111111' });
+test('v2.2.5 parses multi-chunk @defer GraphQL quota streams, highlights Google Blue oval pill without blue font, sorts running chats to top, and places All project icon inside conversation-title', () => {
+  assert.match(scriptSource, /--gxu-blue-pill-bg:\s*#004a77/);
+  assert.match(scriptSource, /--gxu-blue-pill-text:\s*#e3e3e3/);
+  const env = createMiniDOM({ href: 'https://gemini.google.com/app/idle2222222222222' });
+
+  // 1. Multi-chunk @defer GraphQL stream + graphqlJson wrapper parsing
+  const deferStream = `)]}'\n[{"data":{"viewer":{"rpcs":{"getUsageInfo":{"subscriptionTier":"ULTRA","pools":[{"poolType":"GXU_FIVE_HOURLY","percentageUsed":0.15,"gxu":{"windowRefreshesAt":"2026-12-10T02:00:00Z"}},{"poolType":"GXU_WEEKLY","percentageUsed":0.04,"gxu":{"windowRefreshesAt":"2026-12-16T00:00:00Z"}}]}}}}}]\n[{"data":{"banner":null},"path":["viewer"]}]`;
+  const parsedDefer = env.hookApi.parseGraphqlUsageResponse(deferStream);
+  assert.equal(parsedDefer.ok, true, 'parses multi-chunk @defer GraphQL response');
+  assert.equal(parsedDefer.fiveHour.usedPct, 15);
+  assert.equal(parsedDefer.weekly.usedPct, 4);
+
+  const wrappedStream = `)]}'\n{"graphqlJson":${JSON.stringify(JSON.stringify({ data: { viewer: { rpcs: { getUsageInfo: { subscriptionTier: 'PRO', pools: [{ poolType: 'GXU_FIVE_HOURLY', percentageUsed: 0.42 }] } } } } }))}}`;
+  const parsedWrapped = env.hookApi.parseGraphqlUsageResponse(wrappedStream);
+  assert.equal(parsedWrapped.ok, true, 'unwraps graphqlJson payload');
+  assert.equal(parsedWrapped.fiveHour.usedPct, 42);
+
+  // 2. Sidebar running detection: visible progressbar ONLY; static SVG / hidden spinner must NOT false-positive
   const aside = env.document.createElement('aside');
   aside.setAttribute('data-test-id', 'side-nav');
   const scrollWrap = env.document.createElement('div');
   const chatsSec = env.document.createElement('section');
-  const rowWrap = env.document.createElement('div');
-  rowWrap.className = 'conversation-items-container';
-  const convLink = env.document.createElement('a');
-  convLink.setAttribute('href', '/app/run1111111111111');
-  convLink.textContent = 'Running Task';
+
+  const idleRow = env.document.createElement('div');
+  idleRow.className = 'conversation-items-container';
+  const idleLink = env.document.createElement('a');
+  idleLink.setAttribute('href', '/app/idle2222222222222');
+  const idleTitle = env.document.createElement('span');
+  idleTitle.setAttribute('data-test-id', 'conversation-title');
+  idleTitle.textContent = 'Idle Chat';
+  idleLink.appendChild(idleTitle);
+  const staticSvg = env.document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const staticCircle = env.document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  staticCircle.setAttribute('stroke-dasharray', '10 5');
+  staticSvg.appendChild(staticCircle);
+  idleRow.appendChild(idleLink);
+  idleRow.appendChild(staticSvg);
+  chatsSec.appendChild(idleRow);
+
+  const runRow = env.document.createElement('div');
+  runRow.className = 'conversation-items-container';
+  const runLink = env.document.createElement('a');
+  runLink.setAttribute('href', '/app/run1111111111111');
+  const runTitle = env.document.createElement('span');
+  runTitle.setAttribute('data-test-id', 'conversation-title');
+  runTitle.textContent = 'Running Task';
+  runLink.appendChild(runTitle);
   const nativeSpinner = env.document.createElement('div');
   nativeSpinner.setAttribute('role', 'progressbar');
-  rowWrap.appendChild(convLink);
-  rowWrap.appendChild(nativeSpinner);
-  chatsSec.appendChild(rowWrap);
+  runRow.appendChild(runLink);
+  runRow.appendChild(nativeSpinner);
+  chatsSec.appendChild(runRow);
+
   scrollWrap.appendChild(chatsSec);
   aside.appendChild(scrollWrap);
   env.document.body.appendChild(aside);
 
   const proj = env.hookApi.createProject('Gemini & Agents', 'folder');
+  // Assign running chat FIRST, then idle chat SECOND (so idle would normally be at top!)
   env.hookApi.assignConversationToProject(proj.id, { convId: 'run1111111111111', title: 'Running Task' });
+  env.hookApi.assignConversationToProject(proj.id, { convId: 'idle2222222222222', title: 'Idle Chat' });
   env.hookApi.mountProjectsSection();
 
-  const projRow = env.document.querySelector('.gxu-proj-row');
-  assert.equal(projRow?.getAttribute('data-active'), 'true', 'active project row marked active');
-  assert.equal(projRow?.getAttribute('data-running'), 'true', 'running project row marked running');
-  const chatRow = env.document.querySelector('.gxu-proj-chat-row[data-conv-id="run1111111111111"]');
-  assert.equal(chatRow?.getAttribute('data-active'), 'true', 'active project chat marked active');
-  assert.equal(chatRow?.getAttribute('data-running'), 'true', 'running project chat marked running');
-  assert.ok(chatRow?.querySelector('.gxu-proj-chat-spinner svg'), 'renders spinning running indicator on right of project chat');
-  const allIcon = convLink.querySelector('.gxu-all-proj-icon');
-  assert.ok(allIcon, 'injects project icon beside title in All');
-  assert.equal(allIcon.getAttribute('data-gxu-all-proj-icon'), proj.id);
+  const chatRows = Array.from(env.document.querySelectorAll('.gxu-proj-chat-row'));
+  assert.equal(chatRows.length, 2);
+  assert.equal(chatRows[0].getAttribute('data-conv-id'), 'run1111111111111', 'sorts running chat to top of project');
+  assert.equal(chatRows[0].getAttribute('data-running'), 'true', 'marks running chat running');
+  assert.ok(chatRows[0].querySelector('.gxu-proj-chat-spinner svg'), 'shows spinner on running chat');
+  assert.equal(chatRows[1].getAttribute('data-conv-id'), 'idle2222222222222');
+  assert.equal(chatRows[1].getAttribute('data-running'), 'false', 'static SVG does NOT false-positive as running');
+  assert.equal(chatRows[1].querySelector('.gxu-proj-chat-spinner'), null, 'no spinner on idle chat');
+
+  // 3. Project icon in All is placed inside [data-test-id="conversation-title"] (not stacked outside title)
+  const titleIcon = runTitle.querySelector('.gxu-all-proj-icon');
+  assert.ok(titleIcon, 'injects project icon inline inside data-test-id="conversation-title"');
+  assert.equal(titleIcon.getAttribute('data-gxu-all-proj-icon'), proj.id);
 });
