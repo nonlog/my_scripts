@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.3
+// @version      2.2.4
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -42,7 +42,7 @@
     document.getElementById(staleId)?.remove?.();
   }
   for (const staleEl of Array.from(
-    document.querySelectorAll?.('[data-gxu-connectors-row="true"], [data-gxu-more-folded="true"], #gxu-menu-project-item, #gxu-menu-project-remove') || []
+    document.querySelectorAll?.('[data-gxu-connectors-row="true"], [data-gxu-more-folded="true"], .gxu-all-proj-icon, #gxu-menu-project-item, #gxu-menu-project-remove') || []
   )) {
     staleEl.remove?.();
   }
@@ -53,6 +53,7 @@
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const DEFAULT_SIGNATURES = [
+    '2/5lDNmBrHIZkSoin7wYb4bP/STTnKMgWgTsrorauoKeg=',
     '2/dWbCvkVB0X16r9NPnxifeOAAqdCqMf0xeWvau9yPy7g=',
     '2/eV2urSc0npZclHCYNGf6nOVD14WHCs52VfsJoHiZgEs=',
   ];
@@ -66,6 +67,7 @@
           'GEMINI_USAGE_SETTINGS_UPGRADE_AND_CREDITS_BANNER',
         ],
       },
+      includeUsageLimits: true,
       workspaceRequest: {
         recommendationsForSurfaceRequests: [
           {
@@ -74,6 +76,11 @@
           },
         ],
       },
+    },
+    {
+      g1Request: { entrypoints: ['GEMINI_USAGE_SETTINGS_UPGRADE_BANNER'] },
+      includeUsageLimits: true,
+      workspaceRequest: { recommendationsForSurfaceRequests: [] },
     },
     {
       g1Request: { entrypoints: ['GEMINI_USAGE_SETTINGS_UPGRADE_BANNER'] },
@@ -337,10 +344,10 @@
 
   function extractBundleUrlFromHtml(html) {
     if (typeof html !== 'string' || !html) return '';
-    const fullMatch = html.match(/https:\/\/www\.gstatic\.com\/[^\s"'`<>]*UsagePageLoading-[\w-]+\.js/);
+    const fullMatch = html.match(/https:\/\/www\.gstatic\.com\/[^\s"'`<>]*UsagePage(?:Surface|Loading|[\w-]*)?-[\w-]+\.js/);
     if (fullMatch) return fullMatch[0];
-    const relMatch = html.match(/@messages\/assets\/(UsagePageLoading-[\w-]+\.js)/) ||
-      html.match(/(UsagePageLoading-[\w-]+\.js)/);
+    const relMatch = html.match(/@messages\/assets\/(UsagePage(?:Surface|Loading|[\w-]*)?-[\w-]+\.js)/) ||
+      html.match(/(UsagePage(?:Surface|Loading|[\w-]*)?-[\w-]+\.js)/);
     return relMatch ? `${ASSET_BASE}${relMatch[1]}` : '';
   }
 
@@ -530,6 +537,8 @@
         --gxu-surface-hover: rgba(31, 31, 31, 0.08);
         --gxu-pill-active: #d3e3fd;
         --gxu-pill-active-text: #041e49;
+        --gxu-blue-pill-bg: #d3e3fd;
+        --gxu-blue-pill-text: #0b57d0;
         --gxu-tonal-bg: #d3e3fd;
         --gxu-tonal-text: #041e49;
         --gxu-border: rgba(68, 71, 70, 0.16);
@@ -555,6 +564,8 @@
         --gxu-surface-hover: rgba(255, 255, 255, 0.08);
         --gxu-pill-active: #282a2c;
         --gxu-pill-active-text: #e3e3e3;
+        --gxu-blue-pill-bg: rgba(138, 180, 248, 0.16);
+        --gxu-blue-pill-text: #a8c7fa;
         --gxu-tonal-bg: #004a77;
         --gxu-tonal-text: #c2e7ff;
         --gxu-border: rgba(255, 255, 255, 0.12);
@@ -1263,18 +1274,21 @@
       }
 
       .gxu-proj-row[data-active="true"] {
-        background: var(--gxu-pill-active);
+        background: var(--gxu-blue-pill-bg);
       }
 
       .gxu-proj-row[data-active="true"] .gxu-proj-name,
-      .gxu-proj-row[data-active="true"] .gxu-proj-folder-icon {
+      .gxu-proj-row[data-active="true"] .gxu-proj-folder-icon,
+      .gxu-proj-row[data-running="true"] .gxu-proj-name,
+      .gxu-proj-row[data-running="true"] .gxu-proj-folder-icon {
         font-weight: 500;
-        color: var(--gxu-pill-active-text);
+        color: var(--gxu-blue-pill-text);
       }
 
-      .gxu-proj-row[data-active="true"] .gxu-proj-count {
-        color: var(--gxu-pill-active-text);
-        opacity: 0.78;
+      .gxu-proj-row[data-active="true"] .gxu-proj-count,
+      .gxu-proj-row[data-running="true"] .gxu-proj-count {
+        color: var(--gxu-blue-pill-text);
+        opacity: 0.82;
       }
 
       .gxu-proj-row-main {
@@ -1384,7 +1398,7 @@
       }
 
       .gxu-proj-chat-row[data-active="true"] {
-        background: var(--gxu-pill-active);
+        background: var(--gxu-blue-pill-bg);
       }
 
       .gxu-proj-chat-link,
@@ -1405,9 +1419,11 @@
       }
 
       .gxu-proj-chat-row[data-active="true"] .gxu-proj-chat-link,
-      .gxu-proj-chat-row[data-active="true"] .gxu-proj-chat-link:visited {
+      .gxu-proj-chat-row[data-active="true"] .gxu-proj-chat-link:visited,
+      .gxu-proj-chat-row[data-running="true"] .gxu-proj-chat-link,
+      .gxu-proj-chat-row[data-running="true"] .gxu-proj-chat-link:visited {
         font-weight: 500;
-        color: var(--gxu-pill-active-text) !important;
+        color: var(--gxu-blue-pill-text) !important;
       }
 
       .gxu-proj-chat-title {
@@ -1416,6 +1432,71 @@
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+      }
+
+      @keyframes gxu-spin {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+
+      .gxu-proj-chat-spinner {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 26px;
+        width: 26px;
+        height: 26px;
+        color: var(--gxu-blue-pill-text);
+        pointer-events: none;
+      }
+
+      .gxu-proj-chat-spinner svg {
+        width: 15px;
+        height: 15px;
+        animation: gxu-spin 900ms linear infinite;
+      }
+
+      .gxu-proj-chat-row[data-running="true"] .gxu-proj-chat-more {
+        display: none;
+      }
+
+      .gxu-proj-chat-row[data-running="true"]:hover .gxu-proj-chat-spinner,
+      .gxu-proj-chat-row[data-running="true"]:focus-within .gxu-proj-chat-spinner,
+      .gxu-proj-chat-row[data-running="true"][data-menu-open="true"] .gxu-proj-chat-spinner {
+        display: none;
+      }
+
+      .gxu-proj-chat-row[data-running="true"]:hover .gxu-proj-chat-more,
+      .gxu-proj-chat-row[data-running="true"]:focus-within .gxu-proj-chat-more,
+      .gxu-proj-chat-row[data-running="true"][data-menu-open="true"] .gxu-proj-chat-more {
+        display: inline-flex;
+        opacity: 1;
+      }
+
+      .gxu-all-proj-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 14px;
+        width: 14px;
+        height: 14px;
+        margin-right: 6px;
+        color: var(--gxu-text-muted);
+        opacity: 0.85;
+        vertical-align: -2px;
+        pointer-events: none;
+      }
+
+      .gxu-all-proj-icon svg {
+        width: 14px;
+        height: 14px;
+        display: block;
+      }
+
+      [aria-current="page"] .gxu-all-proj-icon,
+      .selected .gxu-all-proj-icon {
+        color: var(--gxu-blue-pill-text);
+        opacity: 1;
       }
 
       .gxu-proj-chat-more {
@@ -1570,6 +1651,30 @@
 
       .gxu-floating-menu[data-open="true"] {
         display: flex;
+      }
+
+      /* Native Gemini conversation 3-dot menu parity (for older chats not in sidebar DOM) */
+      .gxu-floating-menu[data-native-chat-menu="true"] {
+        min-width: 192px;
+        max-width: 248px;
+        padding: 6px 0;
+        border-radius: 12px;
+        gap: 0;
+      }
+
+      .gxu-floating-menu[data-native-chat-menu="true"] .gxu-fm-item {
+        min-height: 36px;
+        padding: 8px 16px;
+        border-radius: 0;
+        gap: 12px;
+        font-size: 14px;
+        line-height: 20px;
+      }
+
+      .gxu-floating-menu[data-native-chat-menu="true"] .gxu-fm-item svg {
+        width: 18px;
+        height: 18px;
+        flex: 0 0 18px;
       }
 
       .gxu-fm-head {
@@ -1980,6 +2085,20 @@
       if (url) {
         bundleUrl = url;
         break;
+      }
+    }
+
+    if (!bundleUrl && typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function') {
+      try {
+        for (const entry of performance.getEntriesByType('resource') || []) {
+          const url = extractBundleUrlFromHtml(entry?.name || '');
+          if (url) {
+            bundleUrl = url;
+            break;
+          }
+        }
+      } catch {
+        // Ignore performance API errors
       }
     }
 
@@ -5111,7 +5230,7 @@
         if (typeof location.assign === 'function') location.assign(targetUrl);
       }
     } else {
-      const editor = findPromptEditor?.();
+      const editor = findComposerEditor?.();
       editor?.focus?.();
     }
     renderProjectsSection(true);
@@ -5243,17 +5362,15 @@
         'bard-sidenav [data-conversation-id], side-navigation-v2 [data-conversation-id], aside[data-test-id="side-nav"] [data-conversation-id], gem-nav-list-item[data-conversation-id], aside [data-conversation-id], nav [data-conversation-id]'
       ) || []
     ).find((el) => !projectsSectionEl?.contains?.(el) && normalizeConversationId(el.getAttribute?.('data-conversation-id') || '') === id);
-    if (byAttr) {
-      const explicit = byAttr.closest?.('gem-nav-list-item, [data-test-id="conversation"], li');
-      if (explicit) return explicit;
-    }
     const link = byAttr || findNativeConversationLink(id);
     if (!link) return null;
+    const container = link.closest?.('.conversation-items-container, gem-nav-list-item, li');
+    if (container && queryRowMenuButton(container, link)) return container;
     const explicit = link.closest?.('gem-nav-list-item, [data-test-id="conversation"], li');
-    if (explicit) return explicit;
+    if (explicit && queryRowMenuButton(explicit, link)) return explicit;
     let cur = link.parentElement;
-    let best = cur || link;
-    for (let depth = 0; cur && depth < 4; depth++) {
+    let best = container || (explicit && explicit !== link ? explicit : null) || cur || link;
+    for (let depth = 0; cur && depth < 5; depth++) {
       const tag = (cur.tagName || '').toUpperCase();
       if (tag === 'ASIDE' || tag === 'NAV' || tag === 'UL' || tag === 'OL' || tag === 'SECTION' || tag === 'BODY') break;
       const linkCount = cur.querySelectorAll?.('a[href*="/app/"], [data-conversation-id]').length || 0;
@@ -5419,13 +5536,12 @@
     ensureProjectFloatingDOM();
     closeProjectPopups();
     clearChildren(projectActionsMenuEl);
+    projectActionsMenuEl.setAttribute('data-native-chat-menu', 'true');
     const convInfo = { convId: item.convId, href: buildConversationHref(item.convId), title: item.title };
     const anchorRect = anchorBtn?.getBoundingClientRect?.() || { left: 220, right: 248, top: 200, bottom: 228 };
 
-    const addNativeProxy = (iconKind, enLabel, zhLabel, actionKey, isDanger) => {
-      const props = { type: 'button', className: 'gxu-fm-item' };
-      if (isDanger) props['data-danger'] = 'true';
-      const btn = h('button', props, [
+    const addNativeProxy = (iconKind, enLabel, zhLabel, actionKey) => {
+      const btn = h('button', { type: 'button', className: 'gxu-fm-item', role: 'menuitem' }, [
         makeLumiUiSvg(iconKind, 18),
         h('span', { className: 'gxu-fm-label', textContent: uiText(enLabel, zhLabel) }),
       ]);
@@ -5433,22 +5549,27 @@
       projectActionsMenuEl.appendChild(btn);
     };
 
-    addNativeProxy('share', 'Share', '分享', 'share', false);
-    addNativeProxy('keep', 'Pin', '置顶', 'pin', false);
-    addNativeProxy('edit', 'Rename', '重命名', 'rename', false);
+    addNativeProxy('share', 'Share', '分享', 'share');
+    addNativeProxy('keep', 'Pin', '置顶', 'pin');
+    addNativeProxy('edit', 'Rename', '重命名', 'rename');
 
-    const moveProjBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+    const moveProjBtn = h('button', { type: 'button', className: 'gxu-fm-item', role: 'menuitem' }, [
       makeProjectIconSvg('folder', 'currentColor', 18),
       h('span', { className: 'gxu-fm-label', textContent: uiText('Add to project', '添加到项目') }),
       h('span', { className: 'gxu-submenu-arrow', 'aria-hidden': 'true' }, [makeLumiUiSvg('chevron_right', 14)]),
     ]);
+    const openSubPicker = () => {
+      const btnRect = moveProjBtn.getBoundingClientRect?.() || anchorRect;
+      openProjectPickerForConversation(convInfo, btnRect);
+    };
+    moveProjBtn.addEventListener('mouseenter', openSubPicker);
     moveProjBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      openProjectPickerForConversation(convInfo, anchorRect);
+      openSubPicker();
     });
     projectActionsMenuEl.appendChild(moveProjBtn);
 
-    const removeBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+    const removeBtn = h('button', { type: 'button', className: 'gxu-fm-item', role: 'menuitem' }, [
       makeLumiUiSvg('undo', 18),
       h('span', { className: 'gxu-fm-label', textContent: uiText('Remove from ' + proj.name, '从「' + proj.name + '」移除') }),
     ]);
@@ -5458,7 +5579,7 @@
     });
     projectActionsMenuEl.appendChild(removeBtn);
 
-    addNativeProxy('delete', 'Delete', '删除', 'delete', true);
+    addNativeProxy('delete', 'Delete', '删除', 'delete');
 
     projectActionsMenuEl.setAttribute('data-open', 'true');
     positionFloatingMenu(projectActionsMenuEl, anchorRect);
@@ -5472,13 +5593,19 @@
       return true;
     }
     const nativeRow = findNativeConversationRow(item.convId);
-    if (nativeRow && typeof MouseEvent === 'function') {
+    if (nativeRow && (typeof PointerEvent === 'function' || typeof MouseEvent === 'function')) {
       try {
         const link = findNativeConversationLink(item.convId);
         for (const t of [nativeRow, link].filter(Boolean)) {
-          t.dispatchEvent(new MouseEvent('pointerenter', { bubbles: true }));
-          t.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
-          t.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+          if (typeof PointerEvent === 'function') {
+            t.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+            t.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false, pointerType: 'mouse' }));
+            t.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }));
+          }
+          if (typeof MouseEvent === 'function') {
+            t.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+            t.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
+          }
         }
       } catch {}
       let tries = 0;
@@ -5488,7 +5615,7 @@
           triggerNativeMenuAtAnchor(revealed, convInfo, anchorBtn, chatRow);
           return;
         }
-        if (++tries < 4) { requestAnimationFrame(waitBtn); return; }
+        if (++tries < 8) { requestAnimationFrame(waitBtn); return; }
         const curNow = getCurrentConversationInfo();
         const topNow = (curNow && curNow.convId === item.convId) ? findTopBarConversationMenuButton() : null;
         if (topNow) triggerNativeMenuAtAnchor(topNow, convInfo, anchorBtn, chatRow);
@@ -5571,7 +5698,10 @@
       projectPickerEl.setAttribute('data-open', 'false');
       projectPickerEl.removeAttribute('data-submenu');
     }
-    if (projectActionsMenuEl) projectActionsMenuEl.setAttribute('data-open', 'false');
+    if (projectActionsMenuEl) {
+      projectActionsMenuEl.setAttribute('data-open', 'false');
+      projectActionsMenuEl.removeAttribute('data-native-chat-menu');
+    }
   }
 
   function positionFloatingMenu(menuEl, anchorRect, placement = 'below') {
@@ -6504,6 +6634,54 @@
     return changed;
   }
 
+  function isConversationRunningInSidebar(convId, activeConvId) {
+    const id = normalizeConversationId(convId);
+    if (!id) return false;
+    if (activeConvId && id === activeConvId && isCurrentlyGenerating()) return true;
+    const row = findNativeConversationRow(id);
+    if (!row) return false;
+    if (
+      row.querySelector?.(
+        'mat-progress-spinner, [role="progressbar"], .progress-spinner, mat-icon[fonticon="progress_activity"], [data-mat-icon-name="progress_activity"], [class*="spinner" i], [class*="loading" i] svg'
+      )
+    ) {
+      return true;
+    }
+    if (/\bprogress_activity\b/.test(row.textContent || '')) return true;
+    const ariaIndicators = Array.from(row.querySelectorAll?.('[aria-label]') || []);
+    if (ariaIndicators.some((el) => /running|generating|in progress|loading|正在运行|生成中/i.test(el.getAttribute?.('aria-label') || ''))) {
+      return true;
+    }
+    const svgs = Array.from(row.querySelectorAll?.('svg') || []).filter(
+      (s) => !s.closest?.('button') && !s.closest?.('.gxu-all-proj-icon')
+    );
+    return svgs.some((s) => Boolean(s.querySelector?.('circle[stroke-dasharray], circle[stroke-dashoffset], animateTransform, animate')));
+  }
+
+  function makeRunningSpinnerSvg(size = 15) {
+    return svg(
+      'svg',
+      {
+        viewBox: '0 0 24 24',
+        width: String(size),
+        height: String(size),
+        fill: 'none',
+        'aria-hidden': 'true',
+      },
+      [
+        svg('circle', {
+          cx: '12',
+          cy: '12',
+          r: '8.5',
+          stroke: 'currentColor',
+          'stroke-width': '2.4',
+          'stroke-linecap': 'round',
+          'stroke-dasharray': '38 18',
+        }),
+      ]
+    );
+  }
+
   function renderProjectsSection(force = false) {
     createProjectsSectionDOM();
     const state = ensureProjectStateLoaded();
@@ -6516,6 +6694,15 @@
       : pendingProj
         ? state.projects.find((p) => p.id === pendingProj.projectId) || null
         : null;
+
+    const runningConvIds = new Set();
+    for (const proj of state.projects) {
+      for (const item of proj.items) {
+        if (isConversationRunningInSidebar(item.convId, activeConvId)) {
+          runningConvIds.add(item.convId);
+        }
+      }
+    }
 
     if (projectsAddCurrentBtn) {
       setAttrIfChanged(projectsAddCurrentBtn, 'data-hidden', activeConvId ? 'false' : 'true');
@@ -6531,6 +6718,7 @@
       acct: projectStateAccount,
       activeConvId,
       pendingProjectId: pendingProj?.projectId || '',
+      runningIds: Array.from(runningConvIds).sort(),
       sectionCollapsed: state.sectionCollapsed,
       projects: state.projects.map((p) => ({
         id: p.id,
@@ -6604,6 +6792,7 @@
       const rowActions = h('div', { className: 'gxu-proj-row-actions' }, [newChatBtn, moreBtn]);
 
       const isActiveProj = Boolean(activeProj && activeProj.id === proj.id);
+      const isRunningProj = proj.items.some((it) => runningConvIds.has(it.convId));
       const countText = proj.items.length > 0 ? `·  ${proj.items.length}` : '';
       const rowMain = h('div', { className: 'gxu-proj-row-main' }, [
         h('span', { className: 'gxu-proj-folder-icon' }, [makeProjectIconSvg(proj.icon, 'currentColor', 20)]),
@@ -6620,6 +6809,7 @@
           role: 'button',
           tabindex: '0',
           'data-active': isActiveProj ? 'true' : 'false',
+          'data-running': isRunningProj ? 'true' : 'false',
         },
         [rowMain, rowActions]
       );
@@ -6665,6 +6855,7 @@
       } else {
         for (const item of proj.items) {
           const isCurrent = activeConvId && item.convId === activeConvId;
+          const isRunning = runningConvIds.has(item.convId);
           const link = h(
             'a',
             {
@@ -6683,6 +6874,10 @@
             navigateToConversation(item.convId);
           });
 
+          const spinnerEl = isRunning
+            ? h('span', { className: 'gxu-proj-chat-spinner', 'aria-label': uiText('Running', '正在运行'), title: uiText('Running', '正在运行') }, [makeRunningSpinnerSvg(15)])
+            : null;
+
           const moreBtn = h(
             'button',
             {
@@ -6699,9 +6894,10 @@
             {
               className: 'gxu-proj-chat-row',
               'data-active': isCurrent ? 'true' : 'false',
+              'data-running': isRunning ? 'true' : 'false',
               'data-conv-id': item.convId,
             },
-            [link, moreBtn]
+            [link, spinnerEl, moreBtn]
           );
           moreBtn.addEventListener('click', (e) => {
             e.preventDefault();
@@ -7255,7 +7451,7 @@
   }
 
   function syncNativeConversationDots() {
-    // Keep Gemini Web's "All" conversation rows 100% pure native (no colored bars or injected dots).
+    // Clean up legacy color-dot attributes
     const decorated = Array.from(
       document.querySelectorAll?.('[data-gxu-proj-dot], [data-gxu-dot-host]') || []
     );
@@ -7263,6 +7459,52 @@
       el.removeAttribute?.('data-gxu-proj-dot');
       el.removeAttribute?.('data-gxu-dot-host');
       el.style?.removeProperty?.('--gxu-proj-color');
+    }
+
+    // Show subtle Project icon beside assigned conversation titles in "All"
+    const links = Array.from(
+      document.querySelectorAll?.(
+        'aside[data-test-id="side-nav"] a[href*="/app/"], sidenav-island-host a[href*="/app/"], bard-sidenav a[href*="/app/"], side-navigation-v2 a[href*="/app/"], conversations-list a[href*="/app/"], nav a[href*="/app/"]'
+      ) || []
+    );
+    for (const link of links) {
+      if (projectsSectionEl?.contains?.(link)) continue;
+      const convId = normalizeConversationId(
+        link.getAttribute?.('href') || link.getAttribute?.('data-conversation-id') || ''
+      );
+      const proj = convId ? findProjectByConversation(convId) : null;
+      const existing = link.querySelector?.('.gxu-all-proj-icon') || null;
+      if (!proj) {
+        if (existing) existing.remove?.();
+        continue;
+      }
+      const iconKey = proj.icon || 'folder';
+      if (
+        existing &&
+        existing.getAttribute?.('data-gxu-all-proj-icon') === proj.id &&
+        existing.getAttribute?.('data-gxu-icon-key') === iconKey &&
+        existing.getAttribute?.('title') === proj.name
+      ) {
+        continue;
+      }
+      if (existing) existing.remove?.();
+      const badge = h(
+        'span',
+        {
+          className: 'gxu-all-proj-icon',
+          'data-gxu-all-proj-icon': proj.id,
+          'data-gxu-icon-key': iconKey,
+          title: proj.name,
+          'aria-hidden': 'true',
+        },
+        [makeProjectIconSvg(iconKey, 'currentColor', 14)]
+      );
+      const titleHost = link.querySelector?.('.conversation-title') || link;
+      if (titleHost.firstChild) {
+        titleHost.insertBefore(badge, titleHost.firstChild);
+      } else {
+        titleHost.appendChild(badge);
+      }
     }
   }
 
@@ -8444,7 +8686,9 @@
       node.getAttribute?.('data-gxu-connectors-row') === 'true' ||
       node.id === STYLE_ID ||
       node.getAttribute?.('data-gxu-more-folded') === 'true' ||
-      node.classList?.contains?.('gxu-conv-project-dot')
+      node.classList?.contains?.('gxu-conv-project-dot') ||
+      node.classList?.contains?.('gxu-all-proj-icon') ||
+      Boolean(node.closest?.('.gxu-all-proj-icon'))
     ) {
       return true;
     }

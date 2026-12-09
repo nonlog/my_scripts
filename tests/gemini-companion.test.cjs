@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.3 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.4 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.3/);
-  assert.match(metaSource, /@version\s+2\.2\.3/);
+  assert.match(scriptSource, /@version\s+2\.2\.4/);
+  assert.match(metaSource, /@version\s+2\.2\.4/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -1222,8 +1222,9 @@ test('mounts Sidebar Projects above conversations on React/Base-UI, supports CRU
   });
   assert.equal(env.hookApi.findProjectByConversation('c919fcece40da601')?.id, p1.id);
   assert.equal(projSection.querySelector('.gxu-proj-chat-dot'), null, 'keeps upstream removal of project-chat dots');
-  assert.equal(convLink.getAttribute('data-gxu-proj-dot'), null, 'keeps All conversation rows 100% pure native without colored bars');
-  assert.equal(convLink.querySelector('.gxu-conv-project-dot'), null, 'never appends child DOM nodes inside React conversation link');
+  assert.equal(convLink.getAttribute('data-gxu-proj-dot'), null, 'keeps All conversation rows free of legacy dot bars');
+  assert.equal(convLink.querySelector('.gxu-conv-project-dot'), null, 'never appends legacy colored dot inside conversation link');
+  assert.ok(convLink.querySelector('.gxu-all-proj-icon'), 'renders project icon next to assigned conversation title in All');
   assert.ok(env.document.getElementById('gxu-proj-new-row'), 'renders native + New project pill row above folders');
 
   // Moving to p2 automatically removes from p1
@@ -1233,7 +1234,7 @@ test('mounts Sidebar Projects above conversations on React/Base-UI, supports CRU
   });
   assert.equal(env.hookApi.findProjectByConversation('c919fcece40da601')?.id, p2.id);
 
-  // Any legacy dot attributes on native links are stripped cleanly
+  // Any legacy dot attributes on native links are stripped cleanly and project icon is synced
   const replacementLink = env.document.createElement('a');
   replacementLink.setAttribute('href', '/app/c919fcece40da601');
   replacementLink.setAttribute('data-conversation-id', 'c_c919fcece40da601');
@@ -1242,7 +1243,11 @@ test('mounts Sidebar Projects above conversations on React/Base-UI, supports CRU
   convRow.appendChild(replacementLink);
   env.hookApi.syncNativeConversationDots();
   assert.equal(replacementLink.getAttribute('data-gxu-proj-dot'), null);
-  assert.equal(replacementLink.children.length, 0, 'keeps React-owned link children untouched');
+  assert.equal(
+    replacementLink.querySelector('.gxu-all-proj-icon')?.getAttribute('data-gxu-all-proj-icon'),
+    p2.id,
+    'syncs project icon onto replaced All conversation link',
+  );
 
   // Inject single-line "Add to project" + "Remove from VPS" into sidebar conversation menu
   env.document.dispatch('pointerdown', { target: convRow });
@@ -2487,4 +2492,100 @@ test('v2.2.3 New chat in project captures brand-new chat via history transition 
   const assigned = env.hookApi.findProjectByConversation('new9999999999999');
   assert.ok(assigned && assigned.id === proj.id, 'captures brand-new chat into target project');
   assert.equal(env.hookApi.loadPendingNewChatProject(), null, 'clears pending state after capture');
+});
+
+test('v2.2.4 extracts UsagePageSurface bundle URLs and sends includeUsageLimits with latest UsagePageQuery signature', () => {
+  const env = createMiniDOM();
+  assert.equal(
+    env.hookApi.extractBundleUrlFromHtml('https://www.gstatic.com/bg3/boq-bard-web/islands/assets/UsagePageSurface-Bg86MbOP.js'),
+    'https://www.gstatic.com/bg3/boq-bard-web/islands/assets/UsagePageSurface-Bg86MbOP.js'
+  );
+  assert.equal(
+    env.hookApi.extractBundleUrlFromHtml('"@messages/assets/UsagePageSurface-AbC123.js"'),
+    'https://www.gstatic.com/bg3/boq-bard-web/islands/assets/UsagePageSurface-AbC123.js'
+  );
+  assert.match(scriptSource, /2\/5lDNmBrHIZkSoin7wYb4bP\/STTnKMgWgTsrorauoKeg=/);
+  assert.match(scriptSource, /includeUsageLimits:\s*true/);
+});
+
+test('v2.2.4 resolves native 3-dot button from sibling inside .conversation-items-container and styles fallback natively', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/app/other000000000000' });
+  const aside = env.document.createElement('aside');
+  aside.setAttribute('data-test-id', 'side-nav');
+  const rowContainer = env.document.createElement('div');
+  rowContainer.className = 'conversation-items-container';
+  const convLink = env.document.createElement('a');
+  convLink.setAttribute('data-test-id', 'conversation');
+  convLink.setAttribute('href', '/app/abc1234567890def');
+  convLink.textContent = 'Target Chat';
+  const nativeDotsBtn = env.document.createElement('button');
+  nativeDotsBtn.setAttribute('aria-haspopup', 'menu');
+  nativeDotsBtn.setAttribute('aria-label', 'More options');
+  let nativeClicked = false;
+  nativeDotsBtn.addEventListener('click', () => { nativeClicked = true; });
+  rowContainer.appendChild(convLink);
+  rowContainer.appendChild(nativeDotsBtn);
+  const scrollWrap = env.document.createElement('div');
+  const chatsSec = env.document.createElement('section');
+  chatsSec.appendChild(rowContainer);
+  scrollWrap.appendChild(chatsSec);
+  aside.appendChild(scrollWrap);
+  env.document.body.appendChild(aside);
+
+  const proj = env.hookApi.createProject('Dev', 'folder');
+  env.hookApi.assignConversationToProject(proj.id, { convId: 'abc1234567890def', title: 'Target Chat' });
+  env.hookApi.assignConversationToProject(proj.id, { convId: 'old9876543210fed', title: 'Archived Chat' });
+  env.hookApi.mountProjectsSection();
+
+  const moreBtn = env.document.querySelector('.gxu-proj-chat-row[data-conv-id="abc1234567890def"] .gxu-proj-chat-more');
+  assert.ok(moreBtn, 'project chat row renders more button');
+  moreBtn.click();
+  assert.equal(nativeClicked, true, 'clicks native sibling 3-dot menu button instead of opening custom fallback');
+
+  // Verify older chat absent from sidebar falls back to native-styled compact menu
+  const oldMoreBtn = env.document.querySelector('.gxu-proj-chat-row[data-conv-id="old9876543210fed"] .gxu-proj-chat-more');
+  assert.ok(oldMoreBtn, 'older chat row renders more button');
+  oldMoreBtn.click();
+  const fallbackMenu = env.document.getElementById('gxu-project-actions-menu');
+  assert.equal(fallbackMenu.getAttribute('data-open'), 'true');
+  assert.equal(fallbackMenu.getAttribute('data-native-chat-menu'), 'true', 'fallback menu uses native chat menu styling');
+  assert.equal(fallbackMenu.querySelector('[data-danger="true"]'), null, 'fallback Delete matches native monochrome styling');
+});
+
+test('v2.2.4 highlights active/running project & chat in Google Blue, shows running spinner, and adds project icon in All', () => {
+  assert.match(scriptSource, /--gxu-blue-pill-text:\s*#a8c7fa/);
+  assert.match(scriptSource, /--gxu-blue-pill-bg:\s*rgba\(138,\s*180,\s*248,\s*0\.16\)/);
+  const env = createMiniDOM({ href: 'https://gemini.google.com/app/run1111111111111' });
+  const aside = env.document.createElement('aside');
+  aside.setAttribute('data-test-id', 'side-nav');
+  const scrollWrap = env.document.createElement('div');
+  const chatsSec = env.document.createElement('section');
+  const rowWrap = env.document.createElement('div');
+  rowWrap.className = 'conversation-items-container';
+  const convLink = env.document.createElement('a');
+  convLink.setAttribute('href', '/app/run1111111111111');
+  convLink.textContent = 'Running Task';
+  const nativeSpinner = env.document.createElement('div');
+  nativeSpinner.setAttribute('role', 'progressbar');
+  rowWrap.appendChild(convLink);
+  rowWrap.appendChild(nativeSpinner);
+  chatsSec.appendChild(rowWrap);
+  scrollWrap.appendChild(chatsSec);
+  aside.appendChild(scrollWrap);
+  env.document.body.appendChild(aside);
+
+  const proj = env.hookApi.createProject('Gemini & Agents', 'folder');
+  env.hookApi.assignConversationToProject(proj.id, { convId: 'run1111111111111', title: 'Running Task' });
+  env.hookApi.mountProjectsSection();
+
+  const projRow = env.document.querySelector('.gxu-proj-row');
+  assert.equal(projRow?.getAttribute('data-active'), 'true', 'active project row marked active');
+  assert.equal(projRow?.getAttribute('data-running'), 'true', 'running project row marked running');
+  const chatRow = env.document.querySelector('.gxu-proj-chat-row[data-conv-id="run1111111111111"]');
+  assert.equal(chatRow?.getAttribute('data-active'), 'true', 'active project chat marked active');
+  assert.equal(chatRow?.getAttribute('data-running'), 'true', 'running project chat marked running');
+  assert.ok(chatRow?.querySelector('.gxu-proj-chat-spinner svg'), 'renders spinning running indicator on right of project chat');
+  const allIcon = convLink.querySelector('.gxu-all-proj-icon');
+  assert.ok(allIcon, 'injects project icon beside title in All');
+  assert.equal(allIcon.getAttribute('data-gxu-all-proj-icon'), proj.id);
 });
