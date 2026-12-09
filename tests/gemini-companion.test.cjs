@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.0 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.1 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.0/);
-  assert.match(metaSource, /@version\s+2\.2\.0/);
+  assert.match(scriptSource, /@version\s+2\.2\.1/);
+  assert.match(metaSource, /@version\s+2\.2\.1/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -2277,4 +2277,90 @@ test('v2.2.0 project chat rows use native three-dot overflow menu with CDK ancho
   assert.match(labels, /Open & show native menu/);
   assert.match(labels, /Add to project/);
   assert.match(labels, /Remove from API & Proxy/);
+});
+
+test('v2.2.1 supports Carbon React/Base-UI composer + Lexical @-mention chips and dedup', async () => {
+  const env = createMiniDOM({ href: 'https:' + '//gemini.google.com/u/1/app' });
+  const form = env.document.createElement('form');
+  const grid = env.document.createElement('div');
+  const flexHost = env.document.createElement('div');
+  flexHost.style.display = 'flex';
+  flexHost.style.flexDirection = 'row';
+  const blockWrap = env.document.createElement('div');
+  const contentsSpan = env.document.createElement('span');
+  contentsSpan.style.display = 'contents';
+  const plusBtn = env.document.createElement('button');
+  plusBtn.setAttribute('aria-label', 'Open input menu to select tools and upload types');
+  plusBtn.textContent = 'plus';
+  contentsSpan.appendChild(plusBtn);
+  blockWrap.appendChild(contentsSpan);
+  flexHost.appendChild(blockWrap);
+  grid.appendChild(flexHost);
+
+  const editor = env.document.createElement('div');
+  editor.setAttribute('data-test-id', 'prompt-input');
+  editor.setAttribute('data-lexical-editor', 'true');
+  editor.setAttribute('contenteditable', 'true');
+  editor.setAttribute('role', 'textbox');
+  const p = env.document.createElement('p');
+  const textSpan = env.document.createElement('span');
+  textSpan.setAttribute('data-lexical-text', 'true');
+  textSpan.textContent = 'Hello world';
+  p.appendChild(textSpan);
+  editor.appendChild(p);
+  grid.appendChild(editor);
+  form.appendChild(grid);
+  env.document.body.appendChild(form);
+
+  let panelOpenCount = 0;
+  let activePanel = null;
+  const openPanel = () => {
+    panelOpenCount++;
+    if (activePanel) activePanel.remove();
+    const panel = env.document.createElement('div');
+    panel.id = 'at-mentions-v2-panel';
+    for (const title of ['Executor', 'Gemini Dev']) {
+      const item = env.document.createElement('button');
+      item.setAttribute('role', 'menuitem');
+      item.setAttribute('aria-label', title);
+      item.textContent = title;
+      item.click = () => {
+        const chip = env.document.createElement('span');
+        chip.setAttribute('data-at-mention-chip', 'true');
+        chip.setAttribute('data-lexical-text', 'true');
+        chip.textContent = title;
+        p.insertBefore(chip, textSpan);
+        const gap = env.document.createElement('span');
+        gap.setAttribute('data-lexical-text', 'true');
+        gap.textContent = ' ';
+        p.insertBefore(gap, textSpan);
+        panel.remove();
+        activePanel = null;
+      };
+      panel.appendChild(item);
+    }
+    env.document.body.appendChild(panel);
+    activePanel = panel;
+  };
+  env.document.execCommand = (cmd, _ui, val) => {
+    if (cmd === 'insertText' && val === '@') { openPanel(); return true; }
+    return true;
+  };
+
+  assert.equal(env.hookApi.syncQuickMentionButton(), true);
+  const btn = env.document.getElementById('gxu-quick-mention-btn');
+  assert.ok(btn, 'mounts #gxu-quick-mention-btn on Carbon composer');
+  assert.equal(btn.parentElement, flexHost, 'mounts directly in Carbon leading flex row beside +');
+
+  const res1 = await env.hookApi.insertQuickMentionTools(['Executor', 'Gemini Dev']);
+  assert.equal(res1.ok, true);
+  assert.deepEqual(Array.from(res1.inserted), ['Executor', 'Gemini Dev']);
+  assert.equal(panelOpenCount, 2);
+  assert.deepEqual(Array.from(env.hookApi.getAttachedMentionTitles(editor)), ['executor', 'gemini dev']);
+
+  const res2 = await env.hookApi.insertQuickMentionTools(['Executor', 'Gemini Dev']);
+  assert.equal(res2.ok, true);
+  assert.deepEqual(Array.from(res2.inserted), []);
+  assert.deepEqual(Array.from(res2.skipped), ['Executor', 'Gemini Dev']);
+  assert.equal(panelOpenCount, 2, 'deduplicates Lexical chips without reopening panel');
 });

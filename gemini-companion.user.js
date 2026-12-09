@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.0
+// @version      2.2.1
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -1026,7 +1026,8 @@
       html.gxu-auto-thinking-stealth .cdk-overlay-container,
       html.gxu-auto-thinking-stealth [data-base-ui-portal],
       html.gxu-quick-mention-stealth .cdk-overlay-pane.at-mentions-menu-redesign-panel,
-      html.gxu-quick-mention-stealth #at-mentions-v2-panel {
+      html.gxu-quick-mention-stealth #at-mentions-v2-panel,
+      html.gxu-quick-mention-stealth [data-base-ui-portal]:has(#at-mentions-v2-panel) {
         opacity: 0 !important;
         pointer-events: none !important;
       }
@@ -7454,11 +7455,36 @@
 
   function findComposerEditor() {
     return (
+      document.querySelector('[data-test-id="prompt-input"][contenteditable="true"]') ||
+      document.querySelector('[data-lexical-editor="true"][contenteditable="true"]') ||
       document.querySelector('input-area-v2 .ql-editor[contenteditable="true"]') ||
       document.querySelector('rich-textarea .ql-editor[contenteditable="true"]') ||
       document.querySelector('[role="textbox"][contenteditable="true"]') ||
       null
     );
+  }
+
+  function isLexicalEditor(editor) {
+    return Boolean(
+      editor && (
+        editor.getAttribute?.('data-lexical-editor') === 'true' ||
+        editor.getAttribute?.('data-test-id') === 'prompt-input'
+      )
+    );
+  }
+
+  function isMentionChipElement(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (node.getAttribute?.('data-at-mention-chip') === 'true') return true;
+    if (node.classList?.contains?.('inline-chip')) return true;
+    return false;
+  }
+
+  function isWhitespaceOnlyMentionGap(node) {
+    if (!node || isMentionChipElement(node)) return false;
+    if (node.nodeType !== 3 && node.getAttribute?.('data-lexical-text') !== 'true') return false;
+    const txt = node.textContent || '';
+    return txt.length > 0 && txt.trim().length === 0;
   }
 
   function getAttachedMentionTitles(editor = findComposerEditor()) {
@@ -7469,7 +7495,8 @@
       const label =
         chip.getAttribute?.('data-doc-chip-title') ||
         chip.querySelector?.('.inline-chip-label')?.textContent ||
-        (chip.getAttribute?.('data-chip-raw-text') || '').replace(/^@+/, '');
+        (chip.getAttribute?.('data-chip-raw-text') || '').replace(/^@+/, '') ||
+        (chip.getAttribute?.('data-at-mention-chip') === 'true' ? (chip.textContent || '').trim() : '');
       const norm = normalizeMentionName(label);
       if (norm) titles.add(norm);
     }
@@ -7614,13 +7641,13 @@
     let hasSpaceBeforeSlot = false;
     while (insertIdx < childNodes.length) {
       const node = childNodes[insertIdx];
-      if (node.nodeType === 1 && node.classList?.contains?.('inline-chip')) {
+      if (isMentionChipElement(node)) {
         sawChip = true;
         hasSpaceBeforeSlot = false;
         insertIdx++;
         continue;
       }
-      if (sawChip && node.nodeType === 3 && /^\s+$/.test(node.textContent || '')) {
+      if (sawChip && isWhitespaceOnlyMentionGap(node)) {
         hasSpaceBeforeSlot = true;
         insertIdx++;
         continue;
@@ -7629,12 +7656,20 @@
     }
 
     const nextNode = childNodes[insertIdx];
+    const nextTextNode = nextNode?.nodeType === 3
+      ? nextNode
+      : (nextNode?.nodeType === 1 && nextNode.firstChild?.nodeType === 3 ? nextNode.firstChild : null);
+    const nextTxt = nextTextNode ? (nextTextNode.textContent || '') : '';
+    const startsWithWs = nextTxt.length > 0 && nextTxt[0].trim().length === 0;
     const range = document.createRange();
-    if (sawChip && nextNode && nextNode.nodeType === 3 && /^\s/.test(nextNode.textContent || '')) {
+    if (sawChip && nextTextNode && startsWithWs) {
       // Advance right past the single separating space following the last leading chip
-      range.setStart(nextNode, 1);
+      range.setStart(nextTextNode, 1);
       range.collapse(true);
       hasSpaceBeforeSlot = true;
+    } else if (nextTextNode && isLexicalEditor(editor)) {
+      range.setStart(nextTextNode, 0);
+      range.collapse(true);
     } else if (childNodes.length === 0 || insertIdx >= childNodes.length) {
       range.selectNodeContents(firstP);
       range.collapse(false);
@@ -7650,6 +7685,11 @@
     if (sawChip && !hasSpaceBeforeSlot) {
       insertEditorText(editor, ' ');
       await nextMentionFrame(16);
+    }
+
+    // Lexical natively opens @-mentions before adjacent text and adds a single trailing space.
+    if (isLexicalEditor(editor)) {
+      return { addedGuardSpace: false };
     }
 
     // Inspect the character right after the caret; if non-whitespace text follows, insert a guard space
@@ -7694,7 +7734,7 @@
     let lastChipIdx = -1;
     for (let i = 0; i < childNodes.length; i++) {
       const n = childNodes[i];
-      if (n.nodeType === 1 && n.classList?.contains?.('inline-chip')) {
+      if (isMentionChipElement(n)) {
         lastChipIdx = i;
       } else if (lastChipIdx >= 0 && n.nodeType === 3 && /^\s+$/.test(n.textContent || '')) {
         continue;
@@ -8097,6 +8137,55 @@
     return quickMentionBtnEl;
   }
 
+  function findCarbonLeadingActionsHost(inputArea, editor) {
+    if (!inputArea?.querySelectorAll) return null;
+    const buttons = Array.from(inputArea.querySelectorAll('button'));
+    let plusBtn = null;
+    for (const b of buttons) {
+      if (b.id === 'gxu-quick-mention-btn') continue;
+      const dt = (b.getAttribute?.('data-test-id') || b.getAttribute?.('data-testid') || '').toLowerCase();
+      if (dt === 'bard-mode-menu-button') continue;
+      const aria = (b.getAttribute?.('aria-label') || '').toLowerCase();
+      const txt = (b.innerText || b.textContent || '').trim().toLowerCase();
+      if (
+        aria.includes('input menu') ||
+        aria.includes('upload') ||
+        aria.includes('add file') ||
+        aria.includes('添加') ||
+        aria.includes('上传') ||
+        txt === 'plus' ||
+        txt === 'add'
+      ) {
+        plusBtn = b;
+        break;
+      }
+    }
+    if (!plusBtn) return null;
+    let cur = plusBtn.parentElement;
+    let bestBlock = null;
+    for (let depth = 0; cur && cur !== inputArea && depth < 5; depth++, cur = cur.parentElement) {
+      if (editor && cur.contains?.(editor)) break;
+      const tag = (cur.tagName || '').toUpperCase();
+      let display = (cur.style?.display || '').toLowerCase();
+      let flexDir = (cur.style?.flexDirection || '').toLowerCase();
+      if (!display && typeof window.getComputedStyle === 'function') {
+        try {
+          const cs = window.getComputedStyle(cur);
+          display = (cs?.display || '').toLowerCase();
+          flexDir = (cs?.flexDirection || '').toLowerCase();
+        } catch {
+          // Ignore
+        }
+      }
+      if (display === 'contents' || tag === 'SPAN') continue;
+      if ((display === 'flex' || display === 'inline-flex') && flexDir !== 'column') {
+        return cur;
+      }
+      if (!bestBlock) bestBlock = cur;
+    }
+    return bestBlock;
+  }
+
   function syncQuickMentionButton() {
     if (!isQuickMentionEnabled()) {
       quickMentionBtnEl?.remove?.();
@@ -8121,7 +8210,7 @@
     );
     setAttrIfChanged(btn, 'aria-label', uiText('Quick @ tools', '快捷 @ 工具'));
 
-    const leadingHost = inputArea.querySelector?.('.leading-actions-wrapper');
+    const leadingHost = inputArea.querySelector?.('.leading-actions-wrapper') || findCarbonLeadingActionsHost(inputArea, editor);
     const fallbackHost =
       leadingHost ||
       inputArea.querySelector?.('.input-buttons-wrapper-bottom') ||
