@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.2
+// @version      2.2.3
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -4841,8 +4841,11 @@
       title: cleanTitle,
       addedAt: Date.now(),
     });
+    const now = Date.now();
     targetProj.collapsed = false;
+    targetProj.updatedAt = now;
     state.sectionCollapsed = false;
+    state.updatedAt = now;
     saveProjectState();
     renderProjectsSection(true);
     syncNativeConversationDots(true);
@@ -4860,6 +4863,7 @@
       if (p.items.length !== before) changed = true;
     }
     if (changed) {
+      state.updatedAt = Date.now();
       saveProjectState();
       renderProjectsSection(true);
       syncNativeConversationDots(true);
@@ -4965,69 +4969,181 @@
   }
 
   let pendingNewChatProject = null;
+  let pendingNewChatWatchId = null;
   const PENDING_NEW_CHAT_KEY = 'gxu_ut_pending_new_chat_proj_v1';
+  const PENDING_NEW_CHAT_TTL_MS = 10 * 60 * 1000;
+
+  function collectKnownConversationIds() {
+    const ids = new Set();
+    const state = ensureProjectStateLoaded();
+    for (const proj of state.projects || []) {
+      for (const it of proj.items || []) {
+        if (it?.convId) ids.add(it.convId);
+      }
+    }
+    const links = Array.from(document.querySelectorAll?.('a[href*="/app/"], [data-conversation-id]') || []);
+    for (const el of links) {
+      if (projectsSectionEl?.contains?.(el)) continue;
+      const cid = normalizeConversationId(el.getAttribute?.('href') || el.getAttribute?.('data-conversation-id') || '');
+      if (cid) ids.add(cid);
+    }
+    return Array.from(ids).slice(0, 200);
+  }
+
+  function stopPendingNewChatWatcher() {
+    if (pendingNewChatWatchId) {
+      clearInterval(pendingNewChatWatchId);
+      pendingNewChatWatchId = null;
+    }
+  }
 
   function loadPendingNewChatProject() {
+    const acct = getAccountIndex();
     if (pendingNewChatProject) {
-      if (Date.now() - pendingNewChatProject.at < 10 * 60 * 1000) return pendingNewChatProject;
-      pendingNewChatProject = null;
+      if (Date.now() - pendingNewChatProject.at < PENDING_NEW_CHAT_TTL_MS && (!pendingNewChatProject.accountIndex || pendingNewChatProject.accountIndex === acct)) {
+        return pendingNewChatProject;
+      }
+      if (Date.now() - pendingNewChatProject.at >= PENDING_NEW_CHAT_TTL_MS) {
+        pendingNewChatProject = null;
+      }
     }
+    const readRaw = () => {
+      try {
+        const sRaw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(PENDING_NEW_CHAT_KEY) : null;
+        if (sRaw) return sRaw;
+      } catch {}
+      return safeGetStorage(PENDING_NEW_CHAT_KEY);
+    };
     try {
-      const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(PENDING_NEW_CHAT_KEY) : null;
+      const raw = readRaw();
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (parsed?.projectId && Date.now() - Number(parsed.at || 0) < 10 * 60 * 1000) {
+      if (parsed?.projectId && Date.now() - Number(parsed.at || 0) < PENDING_NEW_CHAT_TTL_MS) {
+        if (parsed.accountIndex && parsed.accountIndex !== acct) return null;
         pendingNewChatProject = parsed;
         return parsed;
       }
-      sessionStorage?.removeItem?.(PENDING_NEW_CHAT_KEY);
-    } catch {
-      // ignore
-    }
+      try { sessionStorage?.removeItem?.(PENDING_NEW_CHAT_KEY); } catch {}
+      try { if (typeof localStorage !== 'undefined') localStorage.removeItem(PENDING_NEW_CHAT_KEY); } catch {}
+    } catch {}
     return null;
   }
 
   function setPendingNewChatProject(projectId) {
     const cur = getCurrentConversationInfo();
     const payload = projectId
-      ? { projectId, fromConvId: cur?.convId || '', at: Date.now() }
+      ? {
+          projectId,
+          accountIndex: getAccountIndex(),
+          fromConvId: cur?.convId || '',
+          knownConvIds: collectKnownConversationIds(),
+          at: Date.now(),
+        }
       : null;
     pendingNewChatProject = payload;
     try {
       if (payload) sessionStorage?.setItem?.(PENDING_NEW_CHAT_KEY, JSON.stringify(payload));
       else sessionStorage?.removeItem?.(PENDING_NEW_CHAT_KEY);
-    } catch {
-      // ignore
-    }
+    } catch {}
+    try {
+      if (payload) safeSetStorage(PENDING_NEW_CHAT_KEY, JSON.stringify(payload));
+      else if (typeof localStorage !== 'undefined' && typeof localStorage.removeItem === 'function') localStorage.removeItem(PENDING_NEW_CHAT_KEY);
+      else safeSetStorage(PENDING_NEW_CHAT_KEY, '');
+    } catch {}
+    if (payload) ensurePendingNewChatWatcher();
+    else stopPendingNewChatWatcher();
+  }
+
+  function ensurePendingNewChatWatcher() {
+    if (pendingNewChatWatchId) return;
+    pendingNewChatWatchId = setInterval(() => {
+      const pending = loadPendingNewChatProject();
+      if (!pending) {
+        stopPendingNewChatWatcher();
+        return;
+      }
+      if (location.href !== lastHref) {
+        handleUrlTransitionIfNeeded();
+      }
+      const cur = getCurrentConversationInfo();
+      if (cur && maybeAssignPendingNewChat(cur)) {
+        stopPendingNewChatWatcher();
+      }
+    }, 400);
+  }
+
+  function findNativeNewChatButton() {
+    const acct = getAccountIndex();
+    const sideNav = getSideNavRoot() || document;
+    const explicit = Array.from(sideNav.querySelectorAll?.('[data-test-id="new-chat-button"] a, [data-test-id="new-chat-button"] button, [data-test-id="new-chat-button"], a[href$="/app"], a[href*="/app?"]') || []);
+    const sameAcct = explicit.find((el) => {
+      if (projectsSectionEl?.contains?.(el)) return false;
+      const href = el.getAttribute?.('href') || '';
+      if (href && getAccountIndex(new URL(href, ORIGIN).toString()) !== acct) return false;
+      return isElementRendered(el);
+    });
+    if (sameAcct) return sameAcct.matches?.('a, button') ? sameAcct : (sameAcct.querySelector?.('a, button') || sameAcct);
+    const byLabel = Array.from(sideNav.querySelectorAll?.('a, button') || []).find((el) => {
+      if (projectsSectionEl?.contains?.(el) || !isElementRendered(el)) return false;
+      const aria = String(el.getAttribute?.('aria-label') || '').trim();
+      const txt = stripMaterialIconLigatures(el.innerText || el.textContent || '').trim();
+      return /^(?:new chat|发起新对话|新对话)$/i.test(aria) || /^(?:new chat|发起新对话|新对话)$/i.test(txt);
+    });
+    return byLabel || explicit[0] || null;
   }
 
   function startNewChatInProject(projectId) {
+    const state = ensureProjectStateLoaded();
+    const targetProj = state.projects.find((p) => p.id === projectId);
+    if (targetProj) {
+      targetProj.collapsed = false;
+      state.sectionCollapsed = false;
+      saveProjectState();
+    }
     setPendingNewChatProject(projectId);
-    const nativeNewChat =
-      document.querySelector?.(
-        'aside[data-test-id="side-nav"] a[href$="/app"], sidenav-island-host a[href$="/app"], bard-sidenav a[href$="/app"], [data-test-id="new-chat-button"], a[aria-label*="New chat" i], button[aria-label*="New chat" i], a[aria-label*="新对话"], button[aria-label*="新对话"]'
-      ) || null;
-    if (nativeNewChat && typeof nativeNewChat.click === 'function') {
-      nativeNewChat.click();
+    const alreadyDraft = !getCurrentConversationInfo();
+    if (!alreadyDraft) {
+      const nativeNewChat = findNativeNewChatButton();
+      if (nativeNewChat && typeof nativeNewChat.click === 'function') {
+        nativeNewChat.click();
+      } else {
+        const targetUrl = new URL(getAccountPrefix(getAccountIndex()) + '/app', ORIGIN).toString();
+        if (typeof location.assign === 'function') location.assign(targetUrl);
+      }
     } else {
-      const targetUrl = new URL(`${getAccountPrefix(getAccountIndex())}/app`, ORIGIN).toString();
-      if (typeof location.assign === 'function') location.assign(targetUrl);
+      const editor = findPromptEditor?.();
+      editor?.focus?.();
     }
     renderProjectsSection(true);
   }
 
+  let assigningPendingNewChat = false;
   function maybeAssignPendingNewChat(currentConv) {
+    if (assigningPendingNewChat) return false;
     const pending = loadPendingNewChatProject();
     if (!pending || !currentConv?.convId) return false;
     if (pending.fromConvId && currentConv.convId === pending.fromConvId) return false;
+    if (Array.isArray(pending.knownConvIds) && pending.knownConvIds.includes(currentConv.convId)) return false;
     const state = ensureProjectStateLoaded();
     if (!state.projects.some((p) => p.id === pending.projectId)) {
       setPendingNewChatProject(null);
       return false;
     }
-    setPendingNewChatProject(null);
-    return assignConversationToProject(pending.projectId, currentConv);
+    assigningPendingNewChat = true;
+    try {
+      setPendingNewChatProject(null);
+      const ok = assignConversationToProject(pending.projectId, currentConv);
+    if (ok) {
+      setTimeout(() => { syncProjectTitlesFromDom(); renderProjectsSection(false); }, 2500);
+        setTimeout(() => { syncProjectTitlesFromDom(); renderProjectsSection(false); }, 6000);
+      }
+      return ok;
+    } finally {
+      assigningPendingNewChat = false;
+    }
   }
+
+
 
   const LUMI_UI_ICON_PATHS = {
     add: ['M450 510H230q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q217.25 450 230 450h220V230q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63Q510 217.25 510 230v220h220q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37Q742.75 510 730 510H510v220q0 12.75-8.63 21.37-8.63 8.63-21.38 8.63-12.76 0-21.37-8.63Q450 742.75 450 730V510Z'],
@@ -5039,6 +5155,8 @@
     check: ['M382 686.92q-6 0-11.23-2.11-5.23-2.12-9.85-6.73L195.08 512.23q-8.93-8.92-8.62-21.19 0.31-12.27 9.62-21.58 9.3-9.31 21.38-9.31 12.08 0 21.39 9.31L382 612.62l339.15-339.16q8.93-8.92 21.39-8.92t21.38 8.92q8.93 8.93 8.93 21.39t-8.93 21.38L403.08 678.08q-4.62 4.61-9.85 6.73-5.23 2.11-11.23 2.11Z'],
     undo: ['M290 760q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q277.25 700 290 700h278.46q69.85 0 118.77-46.15Q736.15 607.69 736.15 538.46t-48.92-115.38Q638.31 376.92 568.46 376.92H274.92l84.31 84.31q8.92 8.92 8.81 21.08-0.12 12.15-9.42 21.46-9.31 8.69-21.19 8.69-11.89 0-21.2-8.69L180.92 368.46q-5.61-5.61-7.92-11.84-2.31-6.23-2.31-13.47 0-7.23 2.31-13.46 2.31-6.23 7.92-11.84l135.31-135.31q8.92-8.93 21.08-8.81 12.15 0.11 21.46 9.42 8.69 9.31 8.69 21.19 0 11.89-8.69 21.2l-83.85 83.84h293.54q94.62 0 161.16 63.66 66.53 63.65 66.53 155.42 0 91.77-66.53 155.89Q663.08 760 568.46 760H290Z'],
     edit: ['M200 760h50.46l409.46-409.46-50.46-50.46L200 709.54V760Zm-30 60q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.37v-92.15q0-12.16 4.62-23.35 4.61-11.19 13.07-19.65L656.62 156.31q9.3-8.69 20.69-12.5 11.38-3.81 23.08-3.81 11.69 0 23.26 4.19 11.58 4.19 20.5 13.12l59.54 60.15q9.31 8.69 13.31 20.08 4 11.38 4 23.08 0 12.07-3.81 23.46-3.81 11.38-12.5 20.69L306.15 802.31q-8.46 8.46-19.65 13.07Q275.31 820 263.15 820H170Zm566.15-566.15-25.23-24.62 50.46 50.46-25.23-25.84Z'],
+    share: ['M680 880q-50 0-85-35t-35-85q0-11 2-23.5T566 716L360 596q-18 18-41.5 29T280 600q-50 0-85-35t-35-85q0-50 35-85t85-35q26 0 49.5 11T360 364l206-120q-3-10-4.5-20.5T560 200q0-50 35-85t85-35q50 0 85 35t35 85q0 50-35 85t-85 35q-26 0-49.5-11T600 296L394 416q3 10 4.5 20.5T400 480q0 11-2 23.5T394 544l206 120q18-18 41.5-29T680 640q50 0 85 35t35 85q0 50-35 85t-85 35Zm0-600q25 0 42.5-17.5T740 200q0-25-17.5-42.5T680 140q-25 0-42.5 17.5T620 200q0 25 17.5 42.5T680 260ZM280 540q25 0 42.5-17.5T340 480q0-25-17.5-42.5T280 420q-25 0-42.5 17.5T220 480q0 25 17.5 42.5T280 540Zm400 280q25 0 42.5-17.5T740 760q0-25-17.5-42.5T680 700q-25 0-42.5 17.5T620 760q0 25 17.5 42.5T680 820Z'],
+    keep: ['m640 480 80 80v80H510v240l-30 30-30-30V640H240v-80l80-80v-280h-40v-60h400v60h-40v280Zm-316 100h312l-56-56v-324H380v324l-56 56Zm156 0Z'],
     delete: ['M292.31 820q-29.92 0-51.12-21.19Q220 777.61 220 747.69V240h-20q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q187.25 180 200 180h150v-27.69q0-14.46 10.08-24.54Q370.15 117.69 384.62 117.69h190.76q14.47 0 24.54 10.08Q610 137.85 610 152.31V180h150q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37Q772.75 240 760 240h-20v507.69q0 29.92-21.19 51.12Q697.61 820 667.69 820H292.31ZM680 240H280v507.69q0 5.39 3.46 8.85t8.85 3.46h375.38q5.39 0 8.85-3.46t3.46-8.85V240ZM386.15 670q12.77 0 21.39-8.62 8.61-8.61 8.61-21.38V350q0-12.77-8.61-21.38-8.62-8.62-21.39-8.62-12.76 0-21.38 8.62-8.62 8.61-8.62 21.38v290q0 12.77 8.62 21.38 8.62 8.62 21.38 8.62Zm187.7 0q12.76 0 21.38-8.62 8.62-8.61 8.62-21.38V350q0-12.77-8.62-21.38-8.62-8.62-21.38-8.62-12.77 0-21.39 8.62-8.61 8.61-8.61 21.38v290q0 12.77 8.61 21.38 8.62 8.62 21.39 8.62ZM280 240v520-520Z'],
     sidebar: ['M212.31 800q-29.92 0-51.12-21.19Q140 757.61 140 727.69v-495.38q0-29.92 21.19-51.12Q182.39 160 212.31 160h535.38q29.92 0 51.12 21.19Q820 202.39 820 232.31v495.38q0 29.92-21.19 51.12Q777.61 800 747.69 800H212.31ZM340 740V220H212.31q-5.39 0-8.85 3.46t-3.46 8.85v495.38q0 5.39 3.46 8.85t8.85 3.46H340Zm60 0h347.69q5.39 0 8.85-3.46t3.46-8.85v-495.38q0-5.39-3.46-8.85t-8.85-3.46H400v520Z'],
     download: ['M480 623.08q-6 0-11.23-2.12-5.23-2.11-9.85-6.73L315.08 470.38q-8.93-8.92-8.81-21.19 0.12-12.27 9.42-21.58 9.31-9.31 21.39-9.31 12.07 0 21.38 9.31L450 519.15V190q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63Q510 177.25 510 190v329.15l91.54-91.54q8.92-8.92 21.19-8.81 12.27 0.12 21.58 9.43 9.31 9.3 9.31 21.38t-9.31 21.38L501.08 614.23q-4.62 4.62-9.85 6.73-5.23 2.12-11.23 2.12ZM252.31 800q-29.92 0-51.12-21.19Q180 757.61 180 727.69V630q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63Q240 617.25 240 630v97.69q0 5.39 3.46 8.85t8.85 3.46h455.38q5.39 0 8.85-3.46t3.46-8.85V630q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63Q780 617.25 780 630v97.69q0 29.92-21.19 51.12Q737.61 800 707.69 800H252.31Z'],
@@ -5086,7 +5204,7 @@
     if (!id) return null;
     const byAttr = Array.from(
       document.querySelectorAll?.(
-        'bard-sidenav [data-conversation-id], side-navigation-v2 [data-conversation-id], aside[data-test-id="side-nav"] [data-conversation-id]'
+        'bard-sidenav [data-conversation-id], side-navigation-v2 [data-conversation-id], aside[data-test-id="side-nav"] [data-conversation-id], aside [data-conversation-id], nav [data-conversation-id]'
       ) || []
     ).find((el) => !projectsSectionEl?.contains?.(el) && normalizeConversationId(el.getAttribute?.('data-conversation-id') || '') === id);
     if (byAttr) {
@@ -5094,7 +5212,7 @@
     }
     const links = Array.from(
       document.querySelectorAll?.(
-        'aside[data-test-id="side-nav"] a[href*="/app/"], sidenav-island-host a[href*="/app/"], bard-sidenav a[href*="/app/"], side-navigation-v2 a[href*="/app/"], conversations-list a[href*="/app/"]'
+        'aside[data-test-id="side-nav"] a[href*="/app/"], sidenav-island-host a[href*="/app/"], bard-sidenav a[href*="/app/"], side-navigation-v2 a[href*="/app/"], conversations-list a[href*="/app/"], aside a[href*="/app/"], nav a[href*="/app/"]'
       ) || []
     );
     return (
@@ -5108,32 +5226,55 @@
 
   let pendingOpenNativeMenuForConv = null;
 
+  function queryRowMenuButton(row, excludeEl) {
+    if (!row) return null;
+    const sel = 'button.mat-mdc-menu-trigger, button[aria-haspopup="menu"], button[aria-expanded], button[data-test-id*="menu"], button[data-test-id*="action"], button[aria-label*="More"], button[aria-label*="menu"], button[aria-label*="更多"], button[aria-label*="选项"], button[aria-label*="操作"], button.mat-mdc-icon-button';
+    const direct = Array.from(row.querySelectorAll?.(sel) || []).find((b) => b !== excludeEl);
+    if (direct) return direct;
+    const btns = Array.from(row.querySelectorAll?.('button') || []).filter((b) => b !== excludeEl);
+    return btns.find((b) => Boolean(b.querySelector?.('mat-icon[fonticon="more_vert"], svg'))) || btns[btns.length - 1] || null;
+  }
+
   function findNativeConversationRow(convId) {
     const id = normalizeConversationId(convId);
     if (!id) return null;
     const byAttr = Array.from(
       document.querySelectorAll?.(
-        'bard-sidenav [data-conversation-id], side-navigation-v2 [data-conversation-id], aside[data-test-id="side-nav"] [data-conversation-id], gem-nav-list-item[data-conversation-id]'
+        'bard-sidenav [data-conversation-id], side-navigation-v2 [data-conversation-id], aside[data-test-id="side-nav"] [data-conversation-id], gem-nav-list-item[data-conversation-id], aside [data-conversation-id], nav [data-conversation-id]'
       ) || []
     ).find((el) => !projectsSectionEl?.contains?.(el) && normalizeConversationId(el.getAttribute?.('data-conversation-id') || '') === id);
-    if (byAttr) return byAttr.closest?.('gem-nav-list-item, [data-test-id="conversation"], li') || byAttr;
-    const link = findNativeConversationLink(id);
-    return link ? (link.closest?.('gem-nav-list-item, [data-test-id="conversation"], li') || link.parentElement || link) : null;
+    if (byAttr) {
+      const explicit = byAttr.closest?.('gem-nav-list-item, [data-test-id="conversation"], li');
+      if (explicit) return explicit;
+    }
+    const link = byAttr || findNativeConversationLink(id);
+    if (!link) return null;
+    const explicit = link.closest?.('gem-nav-list-item, [data-test-id="conversation"], li');
+    if (explicit) return explicit;
+    let cur = link.parentElement;
+    let best = cur || link;
+    for (let depth = 0; cur && depth < 4; depth++) {
+      const tag = (cur.tagName || '').toUpperCase();
+      if (tag === 'ASIDE' || tag === 'NAV' || tag === 'UL' || tag === 'OL' || tag === 'SECTION' || tag === 'BODY') break;
+      const linkCount = cur.querySelectorAll?.('a[href*="/app/"], [data-conversation-id]').length || 0;
+      if (linkCount > 1) break;
+      best = cur;
+      if (queryRowMenuButton(cur, link)) return cur;
+      cur = cur.parentElement;
+    }
+    return best;
   }
 
   function findNativeConversationMenuButton(convId) {
     const row = findNativeConversationRow(convId);
     if (!row) return null;
-    const sel = 'button.mat-mdc-menu-trigger, button[aria-haspopup="menu"], button[data-test-id="actions-menu-button"], button[aria-label*="More options"], button[aria-label*="更多"], button.mat-mdc-icon-button';
-    const direct = row.querySelector?.(sel);
-    if (direct) return direct;
-    const btns = Array.from(row.querySelectorAll?.('button') || []);
-    return btns.find((b) => Boolean(b.querySelector?.('mat-icon[fonticon="more_vert"]'))) || null;
+    const link = findNativeConversationLink(convId);
+    return queryRowMenuButton(row, link);
   }
 
   function findTopBarConversationMenuButton() {
     const direct = document.querySelector?.(
-      'button[aria-label="Open menu for conversation actions."], button[data-test-id="conversation-actions-menu-icon-button"], top-bar-actions button[aria-haspopup="menu"]'
+      'button[aria-label="Open menu for conversation actions."], button[data-test-id="conversation-actions-menu-icon-button"], top-bar-actions button[aria-haspopup="menu"], header button[aria-haspopup="menu"]'
     );
     if (direct) {
       const r = direct.getBoundingClientRect?.();
@@ -5145,17 +5286,18 @@
       const r = b.getBoundingClientRect?.();
       if (!r || r.width <= 0 || r.top > 120 || r.left < 240) return false;
       const aria = String(b.getAttribute?.('aria-label') || '');
-      return /conversation actions|more options|更多操作|对话操作/i.test(aria);
+      return /conversation actions|more options|more|更多|对话操作|选项/i.test(aria);
     }) || null;
   }
 
   function repositionNativeMenuOverlay(menuEl, anchorRect) {
     if (!menuEl || !anchorRect) return;
-    const pane = menuEl.closest?.('.cdk-overlay-pane') || menuEl.parentElement;
-    const box = pane?.parentElement?.classList?.contains?.('cdk-overlay-connected-position-bounding-box') ? pane.parentElement : null;
+    const portal = menuEl.closest?.('[data-base-ui-portal]');
+    const cdkPane = menuEl.closest?.('.cdk-overlay-pane');
+    const box = cdkPane?.parentElement?.classList?.contains?.('cdk-overlay-connected-position-bounding-box') ? cdkPane.parentElement : null;
     const rect = menuEl.getBoundingClientRect?.();
     const mw = (rect && rect.width > 0) ? rect.width : 210;
-    const mh = (rect && rect.height > 0) ? rect.height : 240;
+    const mh = (rect && rect.height > 0) ? rect.height : 260;
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 800;
     const left = Math.max(8, Math.min(vw - mw - 8, Math.round(anchorRect.right + 4)));
@@ -5169,17 +5311,53 @@
       box.style.height = 'auto';
       box.style.alignItems = 'flex-start';
       box.style.justifyContent = 'flex-start';
-    } else if (pane) {
-      pane.style.position = 'fixed';
-      pane.style.left = left + 'px';
-      pane.style.top = top + 'px';
+    } else if (portal) {
+      let pos = menuEl.parentElement;
+      while (pos && pos !== portal) {
+        const st = pos.style;
+        if (st && (st.position === 'fixed' || (st.transform && st.transform.includes('translate')))) break;
+        pos = pos.parentElement;
+      }
+      const target = (pos && pos !== portal) ? pos : (menuEl.parentElement || menuEl);
+      target.style.position = 'fixed';
+      target.style.transform = 'none';
+      target.style.inset = 'auto';
+      target.style.left = left + 'px';
+      target.style.top = top + 'px';
+    } else if (cdkPane) {
+      cdkPane.style.position = 'fixed';
+      cdkPane.style.left = left + 'px';
+      cdkPane.style.top = top + 'px';
+    } else if (menuEl.parentElement) {
+      menuEl.parentElement.style.position = 'fixed';
+      menuEl.parentElement.style.left = left + 'px';
+      menuEl.parentElement.style.top = top + 'px';
     }
     menuEl.style.transformOrigin = 'left top';
   }
 
   let clearActiveNativeMenuWatch = null;
 
-  function triggerNativeMenuAtAnchor(nativeBtn, convInfo, anchorBtn, chatRow) {
+  function clickNativeMenuAction(menuEl, actionKey) {
+    if (!menuEl || !actionKey) return false;
+    const matchers = {
+      share: /share|分享|共享/i,
+      pin: /pin|置顶|固定/i,
+      rename: /rename|重命名/i,
+      delete: /delete|删除|刪除/i,
+    };
+    const rx = matchers[actionKey];
+    if (!rx) return false;
+    const items = Array.from(menuEl.querySelectorAll?.('button, [role="menuitem"], a') || []);
+    const hit = items.find((el) => el.id !== 'gxu-menu-project-item' && el.id !== 'gxu-menu-project-remove' && rx.test(menuItemLabel(el)));
+    if (hit && typeof hit.click === 'function') {
+      hit.click();
+      return true;
+    }
+    return false;
+  }
+
+  function triggerNativeMenuAtAnchor(nativeBtn, convInfo, anchorBtn, chatRow, autoAction) {
     closeProjectPopups();
     lastSidebarMenuConv = { info: convInfo, at: Date.now() };
     const anchorRect = anchorBtn?.getBoundingClientRect?.();
@@ -5187,8 +5365,12 @@
     nativeBtn.click();
     let frames = 0;
     const attach = () => {
-      const menu = document.querySelector?.('.mat-mdc-menu-panel.conversation-actions-menu, .mat-mdc-menu-panel, [role="menu"]');
-      if (menu) {
+      const menu = document.querySelector?.('.mat-mdc-menu-panel.conversation-actions-menu, .mat-mdc-menu-panel, [data-base-ui-portal] [role="menu"], [role="menu"]');
+      if (menu && !isOwnNode(menu)) {
+        if (autoAction) {
+          chatRow?.removeAttribute?.('data-menu-open');
+          if (clickNativeMenuAction(menu, autoAction)) return;
+        }
         syncMenuProjectItem();
         repositionNativeMenuOverlay(menu, anchorRect);
         const settleTimer = setTimeout(() => {
@@ -5211,10 +5393,26 @@
         clearActiveNativeMenuWatch = clearWatch;
         return;
       }
-      if (++frames < 20) requestAnimationFrame(attach);
+      if (++frames < 24) requestAnimationFrame(attach);
       else chatRow?.removeAttribute?.('data-menu-open');
     };
     requestAnimationFrame(attach);
+  }
+
+  function dispatchDeferredNativeAction(convInfo, actionKey) {
+    closeProjectPopups();
+    const nativeBtn = findNativeConversationMenuButton(convInfo.convId);
+    if (nativeBtn) {
+      triggerNativeMenuAtAnchor(nativeBtn, convInfo, null, null, actionKey);
+      return;
+    }
+    pendingOpenNativeMenuForConv = { convId: convInfo.convId, info: convInfo, action: actionKey, at: Date.now() };
+    const cur = getCurrentConversationInfo();
+    if (cur && cur.convId === convInfo.convId) {
+      consumePendingOpenNativeMenu();
+      return;
+    }
+    navigateToConversation(convInfo.convId);
   }
 
   function openProjectChatOverflowFallback(proj, item, anchorBtn) {
@@ -5224,16 +5422,20 @@
     const convInfo = { convId: item.convId, href: buildConversationHref(item.convId), title: item.title };
     const anchorRect = anchorBtn?.getBoundingClientRect?.() || { left: 220, right: 248, top: 200, bottom: 228 };
 
-    const openNativeBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
-      makeMoreVertSvg(18),
-      h('span', { className: 'gxu-fm-label', textContent: uiText('Open & show native menu', '打开并展开原生菜单') }),
-    ]);
-    openNativeBtn.addEventListener('click', () => {
-      pendingOpenNativeMenuForConv = { convId: item.convId, info: convInfo, at: Date.now() };
-      closeProjectPopups();
-      navigateToConversation(item.convId);
-    });
-    projectActionsMenuEl.appendChild(openNativeBtn);
+    const addNativeProxy = (iconKind, enLabel, zhLabel, actionKey, isDanger) => {
+      const props = { type: 'button', className: 'gxu-fm-item' };
+      if (isDanger) props['data-danger'] = 'true';
+      const btn = h('button', props, [
+        makeLumiUiSvg(iconKind, 18),
+        h('span', { className: 'gxu-fm-label', textContent: uiText(enLabel, zhLabel) }),
+      ]);
+      btn.addEventListener('click', () => dispatchDeferredNativeAction(convInfo, actionKey));
+      projectActionsMenuEl.appendChild(btn);
+    };
+
+    addNativeProxy('share', 'Share', '分享', 'share', false);
+    addNativeProxy('keep', 'Pin', '置顶', 'pin', false);
+    addNativeProxy('edit', 'Rename', '重命名', 'rename', false);
 
     const moveProjBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
       makeProjectIconSvg('folder', 'currentColor', 18),
@@ -5246,8 +5448,6 @@
     });
     projectActionsMenuEl.appendChild(moveProjBtn);
 
-    projectActionsMenuEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
-
     const removeBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
       makeLumiUiSvg('undo', 18),
       h('span', { className: 'gxu-fm-label', textContent: uiText('Remove from ' + proj.name, '从「' + proj.name + '」移除') }),
@@ -5258,6 +5458,8 @@
     });
     projectActionsMenuEl.appendChild(removeBtn);
 
+    addNativeProxy('delete', 'Delete', '删除', 'delete', true);
+
     projectActionsMenuEl.setAttribute('data-open', 'true');
     positionFloatingMenu(projectActionsMenuEl, anchorRect);
   }
@@ -5267,6 +5469,32 @@
     const nativeBtn = findNativeConversationMenuButton(item.convId);
     if (nativeBtn) {
       triggerNativeMenuAtAnchor(nativeBtn, convInfo, anchorBtn, chatRow);
+      return true;
+    }
+    const nativeRow = findNativeConversationRow(item.convId);
+    if (nativeRow && typeof MouseEvent === 'function') {
+      try {
+        const link = findNativeConversationLink(item.convId);
+        for (const t of [nativeRow, link].filter(Boolean)) {
+          t.dispatchEvent(new MouseEvent('pointerenter', { bubbles: true }));
+          t.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+          t.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+        }
+      } catch {}
+      let tries = 0;
+      const waitBtn = () => {
+        const revealed = findNativeConversationMenuButton(item.convId);
+        if (revealed) {
+          triggerNativeMenuAtAnchor(revealed, convInfo, anchorBtn, chatRow);
+          return;
+        }
+        if (++tries < 4) { requestAnimationFrame(waitBtn); return; }
+        const curNow = getCurrentConversationInfo();
+        const topNow = (curNow && curNow.convId === item.convId) ? findTopBarConversationMenuButton() : null;
+        if (topNow) triggerNativeMenuAtAnchor(topNow, convInfo, anchorBtn, chatRow);
+        else openProjectChatOverflowFallback(proj, item, anchorBtn);
+      };
+      requestAnimationFrame(waitBtn);
       return true;
     }
     const cur = getCurrentConversationInfo();
@@ -5287,13 +5515,17 @@
     if (Date.now() - pending.at > 12000) { pendingOpenNativeMenuForConv = null; return; }
     const cur = getCurrentConversationInfo();
     if (!cur || cur.convId !== pending.convId) return;
-    const topBtn = findTopBarConversationMenuButton();
-    if (!topBtn) return;
+    const triggerBtn = findTopBarConversationMenuButton() || findNativeConversationMenuButton(pending.convId);
+    if (!triggerBtn) return;
     pendingOpenNativeMenuForConv = null;
+    if (pending.action) {
+      triggerNativeMenuAtAnchor(triggerBtn, pending.info, null, null, pending.action);
+      return;
+    }
     const row = projectsSectionEl?.querySelector?.('.gxu-proj-chat-row[data-conv-id="' + pending.convId + '"]');
     const btn = row?.querySelector?.('.gxu-proj-chat-more');
-    if (btn) triggerNativeMenuAtAnchor(topBtn, pending.info, btn, row);
-    else { lastSidebarMenuConv = { info: pending.info, at: Date.now() }; topBtn.click(); }
+    if (btn) triggerNativeMenuAtAnchor(triggerBtn, pending.info, btn, row);
+    else { lastSidebarMenuConv = { info: pending.info, at: Date.now() }; triggerBtn.click(); }
   }
 
   function navigateToConversation(convId) {
@@ -6298,6 +6530,7 @@
     const renderSig = JSON.stringify({
       acct: projectStateAccount,
       activeConvId,
+      pendingProjectId: pendingProj?.projectId || '',
       sectionCollapsed: state.sectionCollapsed,
       projects: state.projects.map((p) => ({
         id: p.id,
@@ -6411,7 +6644,21 @@
         'data-hidden': proj.collapsed ? 'true' : 'false',
       });
 
-      if (proj.items.length === 0) {
+      const isPendingProj = Boolean(pendingProj && pendingProj.projectId === proj.id);
+      if (isPendingProj) {
+        const cancelBtn = h('button', { type: 'button', className: 'gxu-proj-icon-btn', title: uiText('Cancel', '取消'), 'aria-label': uiText('Cancel', '取消') }, [makeCloseSvg(13)]);
+        cancelBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setPendingNewChatProject(null);
+          renderProjectsSection(true);
+        });
+        const armedRow = h('div', { className: 'gxu-proj-chat-row', 'data-pending-new-chat': 'true' }, [
+          h('span', { className: 'gxu-proj-chat-title', textContent: uiText('Next new chat saves here…', '下一个新对话将自动归入…') }),
+          cancelBtn,
+        ]);
+        itemsContainer.appendChild(armedRow);
+      }
+      if (proj.items.length === 0 && !isPendingProj) {
         itemsContainer.appendChild(
           h('div', { className: 'gxu-proj-empty', textContent: uiText('Use ⋯ on any chat to add here', '通过对话旁的 ⋯ 添加到此项目') })
         );
@@ -7645,138 +7892,40 @@
     if (!editor) return { addedGuardSpace: false };
     editor.focus?.();
     await nextMentionFrame(16);
-    if (typeof window.getSelection !== 'function' || typeof document.createRange !== 'function') {
-      return { addedGuardSpace: false };
-    }
-    const sel = window.getSelection();
-    if (!sel) return { addedGuardSpace: false };
-
-    const firstP = editor.querySelector?.('p') || editor;
-    const childNodes = Array.from(firstP.childNodes || []);
-    let insertIdx = 0;
-    let sawChip = false;
-    let hasSpaceBeforeSlot = false;
-    while (insertIdx < childNodes.length) {
-      const node = childNodes[insertIdx];
-      if (isMentionChipElement(node)) {
-        sawChip = true;
-        hasSpaceBeforeSlot = false;
-        insertIdx++;
-        continue;
+    const paragraphs = editor.querySelectorAll?.('p');
+    const lastP = paragraphs && paragraphs.length > 0 ? paragraphs[paragraphs.length - 1] : editor;
+    if (typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
+      const sel = window.getSelection();
+      if (sel) {
+        const range = document.createRange();
+        range.selectNodeContents(lastP);
+        range.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        await nextMentionFrame(16);
       }
-      if (sawChip && isWhitespaceOnlyMentionGap(node)) {
-        hasSpaceBeforeSlot = true;
-        insertIdx++;
-        continue;
+    }
+    const nodes = Array.from(lastP.childNodes || []).filter((n) => !(n.nodeType === 1 && n.tagName === 'BR'));
+    let needsSpace = false;
+    if (nodes.length > 0) {
+      const tail = nodes[nodes.length - 1];
+      if (isMentionChipElement(tail)) {
+        needsSpace = true;
+      } else {
+        const txt = (tail.textContent || '').split(String.fromCharCode(8203)).join('');
+        if (txt.length > 0 && txt[txt.length - 1].trim().length > 0) {
+          needsSpace = true;
+        }
       }
-      break;
     }
-
-    const nextNode = childNodes[insertIdx];
-    const nextTextNode = nextNode?.nodeType === 3
-      ? nextNode
-      : (nextNode?.nodeType === 1 && nextNode.firstChild?.nodeType === 3 ? nextNode.firstChild : null);
-    const nextTxt = nextTextNode ? (nextTextNode.textContent || '') : '';
-    const startsWithWs = nextTxt.length > 0 && nextTxt[0].trim().length === 0;
-    const range = document.createRange();
-    if (sawChip && nextTextNode && startsWithWs) {
-      // Advance right past the single separating space following the last leading chip
-      range.setStart(nextTextNode, 1);
-      range.collapse(true);
-      hasSpaceBeforeSlot = true;
-    } else if (nextTextNode && isLexicalEditor(editor)) {
-      range.setStart(nextTextNode, 0);
-      range.collapse(true);
-    } else if (childNodes.length === 0 || insertIdx >= childNodes.length) {
-      range.selectNodeContents(firstP);
-      range.collapse(false);
-    } else {
-      range.setStart(firstP, insertIdx);
-      range.collapse(true);
-    }
-    sel.removeAllRanges();
-    sel.addRange(range);
-    await nextMentionFrame(16);
-
-    // If immediately adjacent to a leading chip with no separating whitespace, add one first
-    if (sawChip && !hasSpaceBeforeSlot) {
+    if (needsSpace) {
       insertEditorText(editor, ' ');
       await nextMentionFrame(16);
     }
-
-    // Lexical natively opens @-mentions before adjacent text and adds a single trailing space.
-    if (isLexicalEditor(editor)) {
-      return { addedGuardSpace: false };
-    }
-
-    // Inspect the character right after the caret; if non-whitespace text follows, insert a guard space
-    // and yield a frame after stepping back so Quill syncs selectionchange before '@' is inserted.
-    let addedGuardSpace = false;
-    if (sel.rangeCount > 0) {
-      const curRange = sel.getRangeAt(0);
-      let charAfter = '';
-      if (curRange.startContainer?.nodeType === 3) {
-        charAfter = (curRange.startContainer.textContent || '')[curRange.startOffset] || '';
-      } else if (curRange.startContainer?.childNodes?.[curRange.startOffset]) {
-        const afterNode = curRange.startContainer.childNodes[curRange.startOffset];
-        if (afterNode.tagName !== 'BR') {
-          charAfter = (afterNode.textContent || '')[0] || '';
-        }
-      }
-      if (charAfter && !/^\s/.test(charAfter)) {
-        insertEditorText(editor, ' ');
-        await nextMentionFrame(16);
-        const updated = window.getSelection();
-        if (updated && updated.rangeCount > 0) {
-          const rAfter = updated.getRangeAt(0);
-          if (rAfter.startContainer?.nodeType === 3 && rAfter.startOffset > 0) {
-            const backRange = document.createRange();
-            backRange.setStart(rAfter.startContainer, rAfter.startOffset - 1);
-            backRange.collapse(true);
-            updated.removeAllRanges();
-            updated.addRange(backRange);
-            await nextMentionFrame(16);
-            addedGuardSpace = true;
-          }
-        }
-      }
-    }
-    return { addedGuardSpace };
+    return { addedGuardSpace: needsSpace };
   }
 
-  async function collapseDuplicateSpaceAfterLeadingChips(editor) {
-    if (!editor || typeof window.getSelection !== 'function' || typeof document.createRange !== 'function') return;
-    const firstP = editor.querySelector?.('p') || editor;
-    const childNodes = Array.from(firstP.childNodes || []);
-    let lastChipIdx = -1;
-    for (let i = 0; i < childNodes.length; i++) {
-      const n = childNodes[i];
-      if (isMentionChipElement(n)) {
-        lastChipIdx = i;
-      } else if (lastChipIdx >= 0 && n.nodeType === 3 && /^\s+$/.test(n.textContent || '')) {
-        continue;
-      } else if (lastChipIdx >= 0) {
-        break;
-      }
-    }
-    if (lastChipIdx < 0) return;
-    const afterChip = childNodes[lastChipIdx + 1];
-    if (afterChip && afterChip.nodeType === 3 && /^  \S/.test(afterChip.textContent || '')) {
-      const sel = window.getSelection();
-      if (!sel) return;
-      const r = document.createRange();
-      r.setStart(afterChip, 1);
-      r.setEnd(afterChip, 2);
-      sel.removeAllRanges();
-      sel.addRange(r);
-      await nextMentionFrame(10);
-      try {
-        document.execCommand?.('delete', false);
-      } catch {
-        // Ignore
-      }
-    }
-  }
+
 
   function moveCaretToEnd(editor) {
     if (!editor) return;
@@ -7820,6 +7969,7 @@
 
     if (!itemBtn) {
       deleteEditorCharsBeforeCaret(editor, typedChars);
+      if (addedGuardSpace) deleteEditorCharsBeforeCaret(editor, 1);
       await nextMentionFrame(24);
       return false;
     }
@@ -7835,9 +7985,6 @@
       )
     );
     await pollForValue(() => (!findMentionPanel() ? true : null), [25, 45, 70]);
-    if (attachedOk && addedGuardSpace) {
-      await collapseDuplicateSpaceAfterLeadingChips(editor);
-    }
     await nextMentionFrame(24);
     return attachedOk;
   }
@@ -8443,6 +8590,25 @@
     ensureHighThinkingLevel();
     refreshQuota({ force: false });
     scheduleWebDavAutoSync(2000);
+    if (loadPendingNewChatProject()) ensurePendingNewChatWatcher();
+    const origPushState = window.history?.pushState;
+    const origReplaceState = window.history?.replaceState;
+    try {
+      if (typeof origPushState === 'function') {
+        window.history.pushState = function (...args) {
+          const ret = origPushState.apply(this, args);
+          scheduleUISync();
+          return ret;
+        };
+      }
+      if (typeof origReplaceState === 'function') {
+        window.history.replaceState = function (...args) {
+          const ret = origReplaceState.apply(this, args);
+          scheduleUISync();
+          return ret;
+        };
+      }
+    } catch {}
 
     let cleanedUp = false;
     const observer = new MutationObserver((mutations) => {
@@ -8488,6 +8654,11 @@
       }
       clearInterval(intervalId);
       clearInterval(quickMentionGuardId);
+      stopPendingNewChatWatcher();
+      try {
+        if (typeof origPushState === 'function') window.history.pushState = origPushState;
+        if (typeof origReplaceState === 'function') window.history.replaceState = origReplaceState;
+      } catch {}
       document.removeEventListener('focusin', onFocusInQuickMention, true);
     };
 
@@ -8695,6 +8866,10 @@
       setQuickMentionEnabled,
       getAttachedMentionTitles,
       openQuickMentionMenu,
+      startNewChatInProject,
+      loadPendingNewChatProject,
+      maybeAssignPendingNewChat,
+      handleUrlTransitionIfNeeded,
     });
   }
 

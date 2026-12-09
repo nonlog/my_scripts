@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.2 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.3 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.2/);
-  assert.match(metaSource, /@version\s+2\.2\.2/);
+  assert.match(scriptSource, /@version\s+2\.2\.3/);
+  assert.match(metaSource, /@version\s+2\.2\.3/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -2274,12 +2274,16 @@ test('v2.2.0 project chat rows use native three-dot overflow menu with CDK ancho
   const fallbackMenu = env.document.getElementById('gxu-project-actions-menu');
   assert.equal(fallbackMenu?.getAttribute('data-open'), 'true', 'older unloaded chat opens overflow fallback menu');
   const labels = Array.from(fallbackMenu.querySelectorAll('.gxu-fm-label')).map((el) => el.textContent).join(' | ');
-  assert.match(labels, /Open & show native menu/);
+  assert.doesNotMatch(labels, /Open & show native menu/);
+  assert.match(labels, /Share/);
+  assert.match(labels, /Pin/);
+  assert.match(labels, /Rename/);
+  assert.match(labels, /Delete/);
   assert.match(labels, /Add to project/);
   assert.match(labels, /Remove from API & Proxy/);
 });
 
-test('v2.2.2 supports Carbon React/Base-UI composer + Lexical @-mention chips and dedup', async () => {
+test('v2.2.3 supports Carbon React/Base-UI composer + Lexical @-mention chips and dedup', async () => {
   const env = createMiniDOM({ href: 'https:' + '//gemini.google.com/u/1/app' });
   const form = env.document.createElement('form');
   const grid = env.document.createElement('div');
@@ -2365,7 +2369,7 @@ test('v2.2.2 supports Carbon React/Base-UI composer + Lexical @-mention chips an
   assert.equal(panelOpenCount, 2, 'deduplicates Lexical chips without reopening panel');
 });
 
-test('v2.2.2 treats React removal of quick mention button as external mutation and supports Chinese/structural Carbon hosts', () => {
+test('v2.2.3 treats React removal of quick mention button as external mutation and supports Chinese/structural Carbon hosts', () => {
   const env = createMiniDOM({ href: 'https:' + '//gemini.google.com/u/1/app' });
   const form = env.document.createElement('form');
   const flexHost = env.document.createElement('div');
@@ -2395,4 +2399,92 @@ test('v2.2.2 treats React removal of quick mention button as external mutation a
   );
   assert.equal(env.hookApi.syncQuickMentionButton(), true);
   assert.equal(btn.parentElement, flexHost, 're-mounts cleanly after React removal');
+});
+
+test('v2.2.3 appends quick @ mentions to end of existing text with separating space', async () => {
+  const env = createMiniDOM({ href: 'https:' + '//gemini.google.com/u/1/app' });
+  const editor = env.document.createElement('div');
+  editor.setAttribute('data-test-id', 'prompt-input');
+  editor.setAttribute('data-lexical-editor', 'true');
+  editor.setAttribute('contenteditable', 'true');
+  editor.setAttribute('role', 'textbox');
+  const p = env.document.createElement('p');
+  const textSpan = env.document.createElement('span');
+  textSpan.setAttribute('data-lexical-text', 'true');
+  textSpan.textContent = 'Check server logs';
+  p.appendChild(textSpan);
+  editor.appendChild(p);
+  env.document.body.appendChild(editor);
+
+  const insertedLog = [];
+  env.document.execCommand = (cmd, unused, val) => {
+    if (cmd === 'insertText') {
+      insertedLog.push(val);
+      if (val === '@') {
+        const panel = env.document.createElement('div');
+        panel.id = 'at-mentions-v2-panel';
+        const item = env.document.createElement('button');
+        item.setAttribute('role', 'menuitem');
+        item.setAttribute('aria-label', 'Executor');
+        item.textContent = 'Executor';
+        item.click = () => {
+          const chip = env.document.createElement('span');
+          chip.setAttribute('data-at-mention-chip', 'true');
+          chip.textContent = 'Executor';
+          p.appendChild(chip);
+          panel.remove();
+        };
+        panel.appendChild(item);
+        env.document.body.appendChild(panel);
+      }
+      return true;
+    }
+    return true;
+  };
+
+  const res = await env.hookApi.insertQuickMentionTools(['Executor']);
+  assert.equal(res.ok, true);
+  assert.equal(insertedLog[0], ' ', 'inserts separating space before @ when text has no trailing space');
+  assert.equal(insertedLog[1], '@');
+  assert.equal(p.childNodes[0], textSpan, 'existing text stays at the start');
+  assert.equal(p.childNodes[p.childNodes.length - 1].textContent, 'Executor', 'mention chip appends at end');
+});
+
+test('v2.2.3 New chat in project captures brand-new chat via history transition and avoids unquoted /app/ selectors', async () => {
+  assert.equal(scriptSource.includes('a[href*=/app/]'), false, 'must quote /app/ in CSS attribute selectors');
+  const env = createMiniDOM({ href: 'https:' + '//gemini.google.com/app/old1111111111111' });
+  const aside = env.document.createElement('aside');
+  aside.setAttribute('data-test-id', 'side-nav');
+  const newChatLink = env.document.createElement('a');
+  newChatLink.setAttribute('href', '/app');
+  newChatLink.textContent = 'New chat';
+  let clickedNew = false;
+  newChatLink.addEventListener('click', () => {
+    clickedNew = true;
+    env.location.href = 'https:' + '//gemini.google.com/app';
+    env.location.pathname = '/app';
+  });
+  const oldLink = env.document.createElement('a');
+  oldLink.setAttribute('href', '/app/old2222222222222');
+  oldLink.textContent = 'Old Chat Two';
+  const chatsSec = env.document.createElement('section');
+  chatsSec.appendChild(oldLink);
+  aside.appendChild(newChatLink);
+  aside.appendChild(chatsSec);
+  env.document.body.appendChild(aside);
+  env.hookApi.mountProjectsSection();
+  const proj = env.hookApi.createProject('Work', '#1a73e8', 'work');
+  env.hookApi.startNewChatInProject(proj.id);
+  assert.equal(clickedNew, true, 'clicks native New chat');
+  assert.ok(env.hookApi.loadPendingNewChatProject(), 'pending project is armed');
+  env.location.href = 'https:' + '//gemini.google.com/app/old2222222222222';
+  env.location.pathname = '/app/old2222222222222';
+  env.hookApi.handleUrlTransitionIfNeeded();
+  assert.equal(env.hookApi.findProjectByConversation('old2222222222222'), null, 'does not hijack existing sidebar chat');
+  env.location.href = 'https:' + '//gemini.google.com/app/new9999999999999';
+  env.location.pathname = '/app/new9999999999999';
+  env.hookApi.handleUrlTransitionIfNeeded();
+  const assigned = env.hookApi.findProjectByConversation('new9999999999999');
+  assert.ok(assigned && assigned.id === proj.id, 'captures brand-new chat into target project');
+  assert.equal(env.hookApi.loadPendingNewChatProject(), null, 'clears pending state after capture');
 });
