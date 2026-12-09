@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.6 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.7 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.6/);
-  assert.match(metaSource, /@version\s+2\.2\.6/);
+  assert.match(scriptSource, /@version\s+2\.2\.7/);
+  assert.match(metaSource, /@version\s+2\.2\.7/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -2553,7 +2553,7 @@ test('v2.2.4 resolves native 3-dot button from sibling inside .conversation-item
 });
 
 test('v2.2.5 parses multi-chunk @defer GraphQL quota streams, highlights Google Blue oval pill without blue font, sorts running chats to top, and places All project icon inside conversation-title', () => {
-  assert.match(scriptSource, /--gxu-blue-pill-bg:\s*#004a77/);
+  assert.match(scriptSource, /--gxu-blue-pill-bg:\s*#0842a0/);
   assert.match(scriptSource, /--gxu-blue-pill-text:\s*#e3e3e3/);
   const env = createMiniDOM({ href: 'https://gemini.google.com/app/idle2222222222222' });
 
