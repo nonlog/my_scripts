@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.5 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.6 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.5/);
-  assert.match(metaSource, /@version\s+2\.2\.5/);
+  assert.match(scriptSource, /@version\s+2\.2\.6/);
+  assert.match(metaSource, /@version\s+2\.2\.6/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -2628,4 +2628,78 @@ test('v2.2.5 parses multi-chunk @defer GraphQL quota streams, highlights Google 
   const titleIcon = runTitle.querySelector('.gxu-all-proj-icon');
   assert.ok(titleIcon, 'injects project icon inline inside data-test-id="conversation-title"');
   assert.equal(titleIcon.getAttribute('data-gxu-all-proj-icon'), proj.id);
+});
+
+test('v2.2.6 extracts aliased if_can_see_usage_limits.rpcs.getUsageInfo across multi-branch GraphQL payloads, syncs /usage DOM, and skips hover class mutations', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/usage' });
+
+  // 1. Real UsagePageSurface structure: first branch has AI credits WITHOUT percentageUsed, second branch under if_can_see_usage_limits has 95% / 12%
+  const aliasedPayload = `)]}'\n` + JSON.stringify([
+    {
+      data: {
+        viewer: {
+          if_can_see_usage_limits: {
+            if_extra_usage_enabled: {
+              rpcs: {
+                getUsageInfo: {
+                  useOverageAiCredits: false,
+                  pools: [{ poolType: 'AI_CREDITS', remainingCredits: 0 }],
+                },
+              },
+            },
+            rpcs: {
+              getUsageInfo: {
+                subscriptionTier: 'ULTRA',
+                pools: [
+                  {
+                    poolType: 'GXU_FIVE_HOURLY',
+                    percentageUsed: 0.95,
+                    remainingCredits: 0,
+                    gxu: { windowRefreshesAt: '2026-12-10T04:30:00Z' },
+                  },
+                  {
+                    poolType: 'GXU_WEEKLY',
+                    percentageUsed: 0.12,
+                    remainingCredits: 0,
+                    gxu: { windowRefreshesAt: '2026-12-15T03:30:00Z' },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+    },
+  ]);
+  const parsed = env.hookApi.parseGraphqlUsageResponse(aliasedPayload);
+  assert.equal(parsed.ok, true, 'parses aliased if_can_see_usage_limits.rpcs.getUsageInfo even after AI_CREDITS branch');
+  assert.equal(parsed.tier, 'ULTRA');
+  assert.equal(parsed.fiveHour.usedPct, 95);
+  assert.equal(parsed.weekly.usedPct, 12);
+
+  // 2. Live /usage DOM fallback sync
+  const mainEl = env.document.createElement('main');
+  mainEl.textContent = 'Usage limits ULTRA Updated just now Current usage 95% used Resets at 12:30 AM Weekly limit 12% used Resets Dec 15 at 11:30 AM';
+  env.document.body.appendChild(mainEl);
+  const domSynced = env.hookApi.trySyncQuotaFromUsagePageDom();
+  assert.equal(domSynced?.ok, true);
+  assert.equal(domSynced?.fiveHour?.usedPct, 95);
+  assert.equal(domSynced?.weekly?.usedPct, 12);
+  assert.equal(env.document.getElementById('gxu-mini-5h-val')?.textContent, '95%');
+  assert.equal(env.document.getElementById('gxu-mini-wk-val')?.textContent, '12%');
+
+  // 3. Hover class mutation on child row is ignored by MutationObserver filter (prevents scroll/hover jank)
+  const rowDiv = env.document.createElement('div');
+  rowDiv.className = 'conversation-items-container hovered';
+  env.document.body.appendChild(rowDiv);
+  assert.equal(
+    env.hookApi.hasExternalMutation([{ type: 'attributes', attributeName: 'class', target: rowDiv }]),
+    false,
+    'ignores row hover class mutations'
+  );
+  assert.equal(
+    env.hookApi.hasExternalMutation([{ type: 'attributes', attributeName: 'class', target: env.document.body }]),
+    true,
+    'still reacts to theme class mutations on body'
+  );
 });

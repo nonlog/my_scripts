@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.5
+// @version      2.2.6
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -277,9 +277,38 @@
     return accountIndex && accountIndex !== '0' ? `/u/${accountIndex}` : '';
   }
 
+  function resolveWizRpcPrefix(accountIndex) {
+    try {
+      const wiz = (typeof unsafeWindow !== 'undefined' && unsafeWindow?.WIZ_global_data) || window.WIZ_global_data;
+      if (wiz && typeof wiz === 'object') {
+        const expectedPrefix = getAccountPrefix(accountIndex);
+        for (const val of Object.values(wiz)) {
+          if (typeof val === 'string' && val.startsWith('/') && val.includes('/_/BardChatUi/')) {
+            const candidate = val.slice(0, val.indexOf('/_/BardChatUi/'));
+            if (!expectedPrefix || candidate === expectedPrefix) {
+              return candidate;
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore WIZ inspection errors
+    }
+    return getAccountPrefix(accountIndex);
+  }
+
   function buildExecuteQueryUrl(accountIndex, signature, variablesObj) {
-    const prefix = getAccountPrefix(accountIndex);
+    const prefix = resolveWizRpcPrefix(accountIndex);
     const url = new URL(`${prefix}${GRAPHQL_PATH}`, ORIGIN);
+    try {
+      const pageParams = new URLSearchParams(location.search || '');
+      for (const flagKey of ['e', 'expflags', 'exprollouts', 'mendeldebug']) {
+        const val = pageParams.get(flagKey);
+        if (val) url.searchParams.set(flagKey, val);
+      }
+    } catch {
+      // Ignore URL search parsing errors
+    }
     url.searchParams.set('query_signature', signature);
     url.searchParams.set('variables', JSON.stringify(variablesObj));
     return url.toString();
@@ -360,6 +389,41 @@
     return out;
   }
 
+  function collectUsageInfoNodes(node, depth = 0, seen = new Set(), out = []) {
+    if (!node || typeof node !== 'object' || depth > 24 || seen.has(node)) return out;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const item of node) collectUsageInfoNodes(item, depth + 1, seen, out);
+      return out;
+    }
+    if (Array.isArray(node.pools)) {
+      out.push(node);
+    }
+    if (node.getUsageInfo && typeof node.getUsageInfo === 'object') {
+      collectUsageInfoNodes(node.getUsageInfo, depth + 1, seen, out);
+    }
+    for (const [k, v] of Object.entries(node)) {
+      if (k === 'errors' || k === 'extensions' || !v || typeof v !== 'object') continue;
+      collectUsageInfoNodes(v, depth + 1, seen, out);
+    }
+    return out;
+  }
+
+  function parsePoolMetric(pool) {
+    if (!pool || typeof pool.percentageUsed !== 'number' || !Number.isFinite(pool.percentageUsed) || pool.percentageUsed < 0) {
+      return null;
+    }
+    const usedPct = Math.min(100, Math.max(0, Math.round(pool.percentageUsed * 100)));
+    const resetRaw = pool.gxu?.windowRefreshesAt || pool.windowRefreshesAt || null;
+    const resetMs = typeof resetRaw === 'string' ? Date.parse(resetRaw) : NaN;
+    return {
+      usedPct,
+      remainingPct: Math.max(0, 100 - usedPct),
+      resetAt: Number.isFinite(resetMs) ? resetMs : null,
+      resetIso: typeof resetRaw === 'string' ? resetRaw : null,
+    };
+  }
+
   function parseGraphqlUsageResponse(rawText) {
     if (typeof rawText !== 'string') return { ok: false, reason: 'empty' };
     const trimmed = rawText.trimStart().replace(/^\)\]\}'\s*/, '').trimStart();
@@ -371,41 +435,55 @@
       return { ok: false, reason: 'invalid_json' };
     }
 
+    const usageInfos = [];
+    const seenNodes = new Set();
+    let sawExplicitSignedOut = false;
     for (const item of payloads) {
-      if (item && item.data && item.data.viewer === null) {
-        return { ok: false, reason: 'signed_out' };
+      if (item && item.data && Object.prototype.hasOwnProperty.call(item.data, 'viewer') && item.data.viewer === null && !item.path) {
+        sawExplicitSignedOut = true;
       }
-      const info = item?.data?.viewer?.rpcs?.getUsageInfo || item?.data?.rpcs?.getUsageInfo || item?.data?.getUsageInfo;
-      if (info && Array.isArray(info.pools)) {
-        const parsePool = (poolType) => {
-          const pool = info.pools.find((p) => p && p.poolType === poolType);
-          if (!pool || typeof pool.percentageUsed !== 'number' || !Number.isFinite(pool.percentageUsed) || pool.percentageUsed < 0) {
-            return null;
-          }
-          const usedPct = Math.min(100, Math.max(0, Math.round(pool.percentageUsed * 100)));
-          const resetRaw = pool.gxu?.windowRefreshesAt || null;
-          const resetMs = typeof resetRaw === 'string' ? Date.parse(resetRaw) : NaN;
-          return {
-            usedPct,
-            remainingPct: Math.max(0, 100 - usedPct),
-            resetAt: Number.isFinite(resetMs) ? resetMs : null,
-            resetIso: typeof resetRaw === 'string' ? resetRaw : null,
-          };
-        };
+      if (item?.data) {
+        collectUsageInfoNodes(item.data, 0, seenNodes, usageInfos);
+      } else {
+        collectUsageInfoNodes(item, 0, seenNodes, usageInfos);
+      }
+    }
 
-        const fiveHour = parsePool('GXU_FIVE_HOURLY');
-        const weekly = parsePool('GXU_WEEKLY');
-        if (!fiveHour && !weekly) {
-          return { ok: false, reason: 'no_pools' };
+    if (usageInfos.length > 0) {
+      let tier = '';
+      let fiveHour = null;
+      let weekly = null;
+      for (const info of usageInfos) {
+        if (!tier && typeof info.subscriptionTier === 'string' && info.subscriptionTier) {
+          tier = info.subscriptionTier;
         }
+        if (Array.isArray(info.pools)) {
+          for (const pool of info.pools) {
+            if (!pool) continue;
+            if (!fiveHour && pool.poolType === 'GXU_FIVE_HOURLY') {
+              fiveHour = parsePoolMetric(pool);
+            } else if (!weekly && pool.poolType === 'GXU_WEEKLY') {
+              weekly = parsePoolMetric(pool);
+            }
+          }
+        }
+      }
+      if (fiveHour || weekly) {
         return {
           ok: true,
-          tier: typeof info.subscriptionTier === 'string' ? info.subscriptionTier : '',
+          tier,
           fiveHour,
           weekly,
           fetchedAt: Date.now(),
         };
       }
+      if (!sawExplicitSignedOut) {
+        return { ok: false, reason: 'no_pools' };
+      }
+    }
+
+    if (sawExplicitSignedOut) {
+      return { ok: false, reason: 'signed_out' };
     }
 
     const gqlError = payloads.find((p) => Array.isArray(p?.errors) && p.errors.length > 0)?.errors?.[0]?.message || '';
@@ -2161,11 +2239,51 @@
   let displayMode = loadDisplayMode();
   let isGenerating = false;
 
+  async function fetchStaticAssetText(url) {
+    if (!url) return '';
+    try {
+      const res = await fetch(url, { mode: 'cors', credentials: 'omit', cache: 'force-cache' });
+      return res.ok ? await res.text() : '';
+    } catch {
+      return '';
+    }
+  }
+
+  async function discoverSignatureFromIslandsManifest(html) {
+    if (typeof html !== 'string' || !html) return '';
+    const islandsMatch = html.match(/https:\/\/www\.gstatic\.com\/[^\s"'`<>]*\/islands-[\w-]+\.js/) ||
+      html.match(/(islands-[\w-]+\.js)/);
+    if (!islandsMatch) return '';
+    const islandsUrl = islandsMatch[0].startsWith('http') ? islandsMatch[0] : `${ASSET_BASE}${islandsMatch[1]}`;
+    const islandsJs = await fetchStaticAssetText(islandsUrl);
+    if (!islandsJs) return '';
+    const usageChunk = islandsJs.match(/(?:\/|\b)(usage-[\w-]+\.js)/);
+    if (!usageChunk) return '';
+    const usageJs = await fetchStaticAssetText(`${ASSET_BASE}${usageChunk[1]}`);
+    if (!usageJs) return '';
+    const directSig = extractQuerySignatureFromBundle(usageJs);
+    if (directSig) return directSig;
+    const subChunks = Array.from(
+      new Set(
+        Array.from(usageJs.matchAll(/(?:\.\/|\/|\b)((?:UsagePageSurface|shared)-[\w-]+\.js)/g)).map((m) => m[1])
+      )
+    );
+    for (const chunk of subChunks) {
+      const chunkJs = await fetchStaticAssetText(`${ASSET_BASE}${chunk}`);
+      const sig = extractQuerySignatureFromBundle(chunkJs);
+      if (sig) return sig;
+    }
+    return '';
+  }
+
   async function discoverLatestSignature(accountIndex) {
     const scripts = Array.from(document.querySelectorAll('script[type="importmap"], script'));
     let bundleUrl = '';
+    let inlineHtmlHints = '';
     for (const s of scripts) {
-      const url = extractBundleUrlFromHtml(s.textContent || s.src || '');
+      const raw = s.textContent || s.src || '';
+      if (raw.includes('islands-')) inlineHtmlHints += ` ${raw}`;
+      const url = extractBundleUrlFromHtml(raw);
       if (url) {
         bundleUrl = url;
         break;
@@ -2175,7 +2293,9 @@
     if (!bundleUrl && typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function') {
       try {
         for (const entry of performance.getEntriesByType('resource') || []) {
-          const url = extractBundleUrlFromHtml(entry?.name || '');
+          const name = entry?.name || '';
+          if (name.includes('islands-')) inlineHtmlHints += ` ${name}`;
+          const url = extractBundleUrlFromHtml(name);
           if (url) {
             bundleUrl = url;
             break;
@@ -2186,41 +2306,101 @@
       }
     }
 
+    let usageHtml = '';
     if (!bundleUrl) {
+      const fromIslands = await discoverSignatureFromIslandsManifest(inlineHtmlHints);
+      if (fromIslands) {
+        safeSetStorage(STORAGE_KEYS.sig, fromIslands);
+        return fromIslands;
+      }
       try {
-        const prefix = getAccountPrefix(accountIndex);
+        const prefix = resolveWizRpcPrefix(accountIndex);
         const usageRes = await fetch(`${ORIGIN}${prefix}/usage`, {
           credentials: 'same-origin',
           cache: 'no-store',
         });
         if (usageRes.ok) {
-          bundleUrl = extractBundleUrlFromHtml(await usageRes.text());
+          usageHtml = await usageRes.text();
+          bundleUrl = extractBundleUrlFromHtml(usageHtml);
         }
       } catch {
         // Ignore network errors
       }
     }
 
-    if (!bundleUrl) return '';
-
-    try {
-      const bundleRes = await fetch(bundleUrl, {
-        mode: 'cors',
-        credentials: 'omit',
-        cache: 'force-cache',
-      });
-      if (!bundleRes.ok) return '';
-      const sig = extractQuerySignatureFromBundle(await bundleRes.text());
-      if (sig) safeSetStorage(STORAGE_KEYS.sig, sig);
-      return sig;
-    } catch {
-      return '';
+    if (bundleUrl) {
+      const sig = extractQuerySignatureFromBundle(await fetchStaticAssetText(bundleUrl));
+      if (sig) {
+        safeSetStorage(STORAGE_KEYS.sig, sig);
+        return sig;
+      }
     }
+
+    if (usageHtml) {
+      const sig = await discoverSignatureFromIslandsManifest(usageHtml);
+      if (sig) {
+        safeSetStorage(STORAGE_KEYS.sig, sig);
+        return sig;
+      }
+    }
+    return '';
+  }
+
+  function trySyncQuotaFromUsagePageDom() {
+    if (!/^\/(?:u\/\d+\/)?usage(?:\/|$)/i.test(location.pathname || '')) return null;
+    const root = document.querySelector?.('main') || document.body;
+    if (!root) return null;
+    const text = String(root.textContent || '').replace(/\s+/g, ' ');
+    if (!text) return null;
+
+    const match5h =
+      text.match(/(?:Current usage|当前用量|5-hour limit|5 小时)[^%]{0,80}?(\d{1,3})%\s*(?:used|已用|已使用)/i) ||
+      text.match(/(?:Current usage|当前用量)[^%]{0,80}?(?:已使用|已用)\s*(\d{1,3})%/i);
+    const matchWk =
+      text.match(/(?:Weekly limit|每周限额|每周用量|7-day limit)[^%]{0,100}?(\d{1,3})%\s*(?:used|已用|已使用)/i) ||
+      text.match(/(?:Weekly limit|每周限额|每周用量)[^%]{0,100}?(?:已使用|已用)\s*(\d{1,3})%/i);
+    if (!match5h && !matchWk) return null;
+
+    const accountIndex = getAccountIndex();
+    const parseDomPct = (m, prevWin) => {
+      if (!m) return prevWin || null;
+      const usedPct = Math.min(100, Math.max(0, Number(m[1])));
+      return {
+        usedPct,
+        remainingPct: Math.max(0, 100 - usedPct),
+        resetAt: prevWin?.resetAt ?? null,
+        resetIso: prevWin?.resetIso ?? null,
+      };
+    };
+
+    const prev = currentQuota?.accountIndex === accountIndex ? currentQuota : null;
+    const tierMatch = text.match(/\b(ULTRA|PRO|ADVANCED|PLUS)\b/);
+    const fiveHour = parseDomPct(match5h, prev?.fiveHour);
+    const weekly = parseDomPct(matchWk, prev?.weekly);
+    if (
+      prev?.ok &&
+      prev.fiveHour?.usedPct === fiveHour?.usedPct &&
+      prev.weekly?.usedPct === weekly?.usedPct
+    ) {
+      return prev;
+    }
+    const next = {
+      ok: true,
+      accountIndex,
+      tier: tierMatch ? tierMatch[1] : (prev?.tier || ''),
+      fiveHour,
+      weekly,
+      fetchedAt: Date.now(),
+    };
+    currentQuota = next;
+    saveCachedQuota(accountIndex, next);
+    renderQuotaUI();
+    return next;
   }
 
   async function fetchGraphqlXsrfToken(accountIndex, headers) {
     try {
-      const prefix = getAccountPrefix(accountIndex);
+      const prefix = resolveWizRpcPrefix(accountIndex);
       const res = await fetch(`${ORIGIN}${prefix}/_/BardChatUi/graphql/xsrfToken`, {
         method: 'GET',
         mode: 'same-origin',
@@ -2240,11 +2420,8 @@
   }
 
   async function queryWithSignature(accountIndex, signature) {
-    const prefix = getAccountPrefix(accountIndex);
+    const prefix = resolveWizRpcPrefix(accountIndex);
     const headers = { Accept: 'application/json' };
-    if (accountIndex !== '0') {
-      headers['X-Goog-AuthUser'] = accountIndex;
-    }
 
     for (const vars of QUERY_VARIANTS) {
       const url = buildExecuteQueryUrl(accountIndex, signature, vars);
@@ -2355,6 +2532,8 @@
         }
 
         if (getAccountIndex() !== accountIndex) return { ok: false, reason: 'account_changed' };
+        const domFallback = trySyncQuotaFromUsagePageDom();
+        if (domFallback?.ok) return domFallback;
         if (!currentQuota || currentQuota.accountIndex !== accountIndex) {
           currentQuota = { ok: false, reason: 'unavailable', accountIndex };
         }
@@ -6773,9 +6952,47 @@
     return null;
   }
 
-  function syncProjectTitlesFromDom() {
+  const NATIVE_SIDEBAR_LINK_SELECTOR =
+    'aside[data-test-id="side-nav"] a[href*="/app/"], sidenav-island-host a[href*="/app/"], bard-sidenav a[href*="/app/"], side-navigation-v2 a[href*="/app/"], conversations-list a[href*="/app/"], nav a[href*="/app/"]';
+
+  let lastTitleSyncAt = 0;
+
+  function buildNativeSidebarConvMap() {
+    const map = new Map();
+    const links = document.querySelectorAll?.(NATIVE_SIDEBAR_LINK_SELECTOR) || [];
+    for (const link of links) {
+      if (projectsSectionEl?.contains?.(link)) continue;
+      if (link.getAttribute?.('data-gxu-proj-dot')) link.removeAttribute?.('data-gxu-proj-dot');
+      if (link.getAttribute?.('data-gxu-dot-host')) link.removeAttribute?.('data-gxu-dot-host');
+      const convId = normalizeConversationId(
+        link.getAttribute?.('href') || link.getAttribute?.('data-conversation-id') || ''
+      );
+      if (convId && !map.has(convId)) {
+        map.set(convId, link);
+      }
+    }
+    return map;
+  }
+
+  function resolveFastSidebarRow(link) {
+    if (!link) return null;
+    return (
+      link.closest?.(
+        '[data-test-id="conversation"], [data-testid="conversation"], .conversation-items-container, gem-nav-list-item, li'
+      ) ||
+      link.parentElement ||
+      link
+    );
+  }
+
+  function syncProjectTitlesFromDom(convMap = null, force = false) {
+    const now = Date.now();
+    if (!force && now - lastTitleSyncAt < 3000) return false;
+    lastTitleSyncAt = now;
+
     const state = ensureProjectStateLoaded();
     if (state.projects.length === 0) return false;
+    const linkMap = convMap instanceof Map ? convMap : buildNativeSidebarConvMap();
     let changed = false;
 
     const currentConv = getCurrentConversationInfo();
@@ -6788,9 +7005,12 @@
           }
           continue;
         }
-        const link = findNativeConversationLink(item.convId);
+        const link = linkMap.get(item.convId);
         if (link) {
-          const liveTitle = stripMaterialIconLigatures(link.innerText || link.textContent || '');
+          const titleHost =
+            link.querySelector?.('[data-test-id="conversation-title"], [data-testid="conversation-title"], .conversation-title') ||
+            link;
+          const liveTitle = stripMaterialIconLigatures(titleHost.textContent || '');
           if (liveTitle && liveTitle !== item.title) {
             item.title = liveTitle.slice(0, 120);
             changed = true;
@@ -6802,63 +7022,56 @@
     return changed;
   }
 
-  function isVisibleRunningBadge(el) {
+  function isFastVisibleIndicator(el) {
     if (!el || el.closest?.('button') || el.closest?.('.gxu-all-proj-icon')) return false;
-    if (!isElementRendered(el)) return false;
-    try {
-      const cs = getComputedStyle(el);
-      if (cs.opacity === '0' || cs.visibility === 'hidden' || cs.display === 'none') return false;
-    } catch {
-      // Ignore in mock DOM
+    if (el.hidden || el.style?.display === 'none' || el.style?.visibility === 'hidden' || el.style?.opacity === '0') {
+      return false;
     }
-    return true;
+    return isElementRendered(el);
   }
 
-  function isConversationRunningInSidebar(convId, activeConvId) {
+  function isConversationRunningInSidebar(convId, activeConvId, convMap = null) {
     const id = normalizeConversationId(convId);
     if (!id) return false;
     if (activeConvId && id === activeConvId && isCurrentlyGenerating()) return true;
-    const row = findNativeConversationRow(id);
+    const link = convMap instanceof Map ? convMap.get(id) : null;
+    const row = link ? resolveFastSidebarRow(link) : findNativeConversationRow(id);
     if (!row) return false;
-    const explicitSpinners = Array.from(
+
+    const explicitSpinners =
       row.querySelectorAll?.(
         'mat-progress-spinner, [role="progressbar"], .progress-spinner, mat-icon[fonticon="progress_activity"], [data-mat-icon-name="progress_activity"]'
-      ) || []
-    );
-    if (explicitSpinners.some(isVisibleRunningBadge)) return true;
-
-    const ariaIndicators = Array.from(row.querySelectorAll?.('[aria-label]') || []);
-    if (
-      ariaIndicators.some(
-        (el) =>
-          isVisibleRunningBadge(el) &&
-          /^(?:in progress|running|generating|正在进行|正在运行|生成中)\b/i.test(
-            String(el.getAttribute?.('aria-label') || '').trim()
-          )
-      )
-    ) {
-      return true;
+      ) || [];
+    for (const sp of explicitSpinners) {
+      if (isFastVisibleIndicator(sp)) return true;
     }
 
-    // Detect live Gemini React/Base-UI spinning indicator (e.g. progressActivity with CSS spin animation)
-    const candidates = Array.from(row.querySelectorAll?.('span, div, svg') || []);
-    for (const el of candidates) {
-      if (!isVisibleRunningBadge(el)) continue;
-      if (el.tagName?.toLowerCase() === 'svg' && el.querySelector?.('animateTransform, animate')) {
+    const ariaIndicators = row.querySelectorAll?.('[aria-label]') || [];
+    for (const el of ariaIndicators) {
+      if (!isFastVisibleIndicator(el)) continue;
+      const aria = String(el.getAttribute?.('aria-label') || '').trim();
+      if (/^(?:in progress|running|generating|正在进行|正在运行|生成中)\b/i.test(aria)) {
         return true;
       }
-      try {
-        const cs = getComputedStyle(el);
-        const anim = String(cs.animationName || '').trim();
-        if (anim && anim !== 'none') {
-          const rect = el.getBoundingClientRect?.();
-          if (!rect || (rect.width > 0 && rect.width <= 28 && rect.height > 0 && rect.height <= 28)) {
-            return true;
-          }
+    }
+
+    // Zero-reflow check for React/Base-UI <Spinner> (<Icon name="progressActivity"> -> 'progress_activity' ligature)
+    const rawText = row.textContent || '';
+    if (rawText.includes('progress_activity')) {
+      const titleEl = row.querySelector?.('[data-test-id="conversation-title"], [data-testid="conversation-title"], .conversation-title');
+      const icons = row.querySelectorAll?.('span, i, mat-icon') || [];
+      for (const ic of icons) {
+        if (ic.children?.length > 0) continue;
+        if (titleEl && (ic === titleEl || titleEl.contains?.(ic))) continue;
+        if ((ic.textContent || '').trim() === 'progress_activity' && isFastVisibleIndicator(ic)) {
+          return true;
         }
-      } catch {
-        // Ignore in mock DOM
       }
+    }
+
+    const animatedSvg = row.querySelector?.('svg animateTransform, svg animate');
+    if (animatedSvg && isFastVisibleIndicator(animatedSvg.closest?.('svg') || animatedSvg)) {
+      return true;
     }
     return false;
   }
@@ -6887,7 +7100,7 @@
     );
   }
 
-  function renderProjectsSection(force = false) {
+  function renderProjectsSection(force = false, convMap = null) {
     createProjectsSectionDOM();
     const state = ensureProjectStateLoaded();
     const currentConv = getCurrentConversationInfo();
@@ -6900,10 +7113,11 @@
         ? state.projects.find((p) => p.id === pendingProj.projectId) || null
         : null;
 
+    const sidebarMap = convMap instanceof Map ? convMap : buildNativeSidebarConvMap();
     const runningConvIds = new Set();
     for (const proj of state.projects) {
       for (const item of proj.items) {
-        if (isConversationRunningInSidebar(item.convId, activeConvId)) {
+        if (isConversationRunningInSidebar(item.convId, activeConvId, sidebarMap)) {
           runningConvIds.add(item.convId);
         }
       }
@@ -7653,35 +7867,46 @@
     } catch {
       // Avoid interfering with mid-reconciliation DOM transitions
     }
-    syncProjectTitlesFromDom();
-    renderProjectsSection(false);
-    syncNativeConversationDots(false);
+    const convMap = buildNativeSidebarConvMap();
+    syncProjectTitlesFromDom(convMap, false);
+    renderProjectsSection(false, convMap);
+    syncNativeConversationDots(convMap);
     return true;
   }
 
-  function syncNativeConversationDots() {
-    // Clean up legacy color-dot attributes
-    const decorated = Array.from(
-      document.querySelectorAll?.('[data-gxu-proj-dot], [data-gxu-dot-host]') || []
-    );
-    for (const el of decorated) {
-      el.removeAttribute?.('data-gxu-proj-dot');
-      el.removeAttribute?.('data-gxu-dot-host');
-      el.style?.removeProperty?.('--gxu-proj-color');
+  let legacyDotsCleaned = false;
+
+  function syncNativeConversationDots(convMapOrFlag = null) {
+    if (!legacyDotsCleaned || convMapOrFlag === true) {
+      const decorated = document.querySelectorAll?.('[data-gxu-proj-dot], [data-gxu-dot-host]') || [];
+      for (const el of decorated) {
+        el.removeAttribute?.('data-gxu-proj-dot');
+        el.removeAttribute?.('data-gxu-dot-host');
+        el.style?.removeProperty?.('--gxu-proj-color');
+      }
+      legacyDotsCleaned = true;
     }
 
-    // Show subtle Project icon beside assigned conversation titles in "All"
-    const links = Array.from(
-      document.querySelectorAll?.(
-        'aside[data-test-id="side-nav"] a[href*="/app/"], sidenav-island-host a[href*="/app/"], bard-sidenav a[href*="/app/"], side-navigation-v2 a[href*="/app/"], conversations-list a[href*="/app/"], nav a[href*="/app/"]'
-      ) || []
-    );
+    const state = ensureProjectStateLoaded();
+    const projByConvId = new Map();
+    for (const p of state.projects) {
+      for (const it of p.items) {
+        if (it.convId) projByConvId.set(it.convId, p);
+      }
+    }
+
+    const links =
+      convMapOrFlag instanceof Map
+        ? Array.from(convMapOrFlag.values())
+        : Array.from(document.querySelectorAll?.(NATIVE_SIDEBAR_LINK_SELECTOR) || []);
     for (const link of links) {
       if (projectsSectionEl?.contains?.(link)) continue;
+      if (link.getAttribute?.('data-gxu-proj-dot')) link.removeAttribute?.('data-gxu-proj-dot');
+      if (link.getAttribute?.('data-gxu-dot-host')) link.removeAttribute?.('data-gxu-dot-host');
       const convId = normalizeConversationId(
         link.getAttribute?.('href') || link.getAttribute?.('data-conversation-id') || ''
       );
-      const proj = convId ? findProjectByConversation(convId) : null;
+      const proj = convId ? projByConvId.get(convId) || null : null;
       const existing = link.querySelector?.('.gxu-all-proj-icon') || null;
       if (!proj) {
         if (existing) existing.remove?.();
@@ -8949,10 +9174,48 @@
     return Boolean(quickMentionBtnEl && node.contains?.(quickMentionBtnEl));
   }
 
+  function isRelevantClassMutationTarget(target) {
+    if (!target || target.nodeType !== 1) return false;
+    if (
+      target === document.documentElement ||
+      target === document.body ||
+      target.classList?.contains?.('theme-host')
+    ) {
+      return true;
+    }
+    return Boolean(
+      target.matches?.(
+        `${SIDENAV_SELECTOR}, aside[data-test-id="side-nav"], sidenav-island-host, [role="menu"], [role="dialog"]`
+      )
+    );
+  }
+
+  function hasMenuOrPopupMutation(mutations) {
+    if (!Array.isArray(mutations)) return false;
+    for (const m of mutations) {
+      if (m.type === 'attributes' && m.attributeName === 'aria-expanded') return true;
+      if (m.type === 'childList') {
+        for (const n of m.addedNodes || []) {
+          if (
+            n?.nodeType === 1 &&
+            (n.matches?.('[role="menu"], .mat-mdc-menu-panel, [data-base-ui-portal], .cdk-overlay-pane') ||
+              n.querySelector?.('[role="menu"], .mat-mdc-menu-panel'))
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   function hasExternalMutation(mutations) {
     if (!Array.isArray(mutations) || mutations.length === 0) return true;
     for (const m of mutations) {
       if (isOwnNode(m.target) || isTransientTooltipNode(m.target)) continue;
+      if (m.type === 'attributes' && m.attributeName === 'class' && !isRelevantClassMutationTarget(m.target)) {
+        continue;
+      }
       if (m.type === 'childList') {
         const removed = Array.from(m.removedNodes || []);
         if (!ownDomMutating && removed.some((n) => isProtectedMountedOwnNode(n))) {
@@ -8972,6 +9235,8 @@
   }
 
   let syncScheduled = false;
+  let scrollDotsRaf = 0;
+  let lastSidebarScrollAt = 0;
   let lastHref = location.href;
 
   function handleUrlTransitionIfNeeded() {
@@ -9000,6 +9265,8 @@
       loadProjectState(nextAccount);
       renderQuotaUI();
       refreshQuota({ force: true });
+    } else if (/^\/(?:u\/\d+\/)?usage(?:\/|$)/i.test(location.pathname || '')) {
+      refreshQuota({ force: true });
     }
     renderProjectsSection(false);
     return true;
@@ -9007,11 +9274,28 @@
 
   function scheduleUISync() {
     if (syncScheduled) return;
+    const sinceScroll = Date.now() - lastSidebarScrollAt;
+    if (sinceScroll < 160) {
+      if (!scrollDotsRaf) {
+        const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 16);
+        scrollDotsRaf = raf(() => {
+          scrollDotsRaf = 0;
+          syncNativeConversationDots();
+        });
+      }
+      syncScheduled = true;
+      setTimeout(() => {
+        syncScheduled = false;
+        scheduleUISync();
+      }, Math.max(80, 180 - sinceScroll));
+      return;
+    }
     syncScheduled = true;
     setTimeout(() => {
       syncScheduled = false;
       const navigated = handleUrlTransitionIfNeeded();
       syncTheme();
+      trySyncQuotaFromUsagePageDom();
       mountQuotaWidget();
       mountProjectsSection();
       syncWorkspaceModeUI();
@@ -9066,6 +9350,65 @@
     } catch {}
 
     let cleanedUp = false;
+    const pageWin = typeof unsafeWindow !== 'undefined' && unsafeWindow ? unsafeWindow : window;
+    const origPageFetch = typeof pageWin.fetch === 'function' ? pageWin.fetch : null;
+    try {
+      if (origPageFetch && !origPageFetch.__gxuQuotaTapped) {
+        const tappedFetch = function (...args) {
+          const p = origPageFetch.apply(this, args);
+          try {
+            const reqUrl = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
+            if (reqUrl && /executeQuery|graphql/i.test(reqUrl)) {
+              Promise.resolve(p)
+                .then((res) => {
+                  if (cleanedUp || !res?.ok || typeof res.clone !== 'function') return;
+                  res
+                    .clone()
+                    .text()
+                    .then((txt) => {
+                      if (cleanedUp || !txt || (!txt.includes('GXU_FIVE_HOURLY') && !txt.includes('GXU_WEEKLY'))) return;
+                      const parsed = parseGraphqlUsageResponse(txt);
+                      if (parsed.ok) {
+                        const acct = getAccountIndex();
+                        parsed.accountIndex = acct;
+                        currentQuota = parsed;
+                        saveCachedQuota(acct, parsed);
+                        renderQuotaUI();
+                      }
+                    })
+                    .catch(() => {});
+                })
+                .catch(() => {});
+            }
+          } catch {
+            // Never interfere with page fetch
+          }
+          return p;
+        };
+        tappedFetch.__gxuQuotaTapped = true;
+        pageWin.fetch = tappedFetch;
+      }
+    } catch {
+      // Ignore read-only window.fetch environments
+    }
+
+    const onAnyScroll = (e) => {
+      const t = e?.target;
+      if (
+        t &&
+        t.nodeType === 1 &&
+        (t.matches?.(
+          `${SIDENAV_SELECTOR}, aside[data-test-id="side-nav"], sidenav-island-host`
+        ) ||
+          t.closest?.(
+            `${SIDENAV_SELECTOR}, aside[data-test-id="side-nav"], sidenav-island-host`
+          ))
+      ) {
+        lastSidebarScrollAt = Date.now();
+      }
+    };
+    document.addEventListener('scroll', onAnyScroll, { capture: true, passive: true });
+
     const observer = new MutationObserver((mutations) => {
       if (cleanedUp) return;
       const quickMentionDetached = isQuickMentionEnabled() && (!quickMentionBtnEl || !quickMentionBtnEl.isConnected);
@@ -9073,9 +9416,11 @@
       if (quickMentionDetached) {
         syncQuickMentionButton();
       }
-      syncMenuExportItem();
-      syncMenuProjectItem();
-      syncMoreNavPopup();
+      if (hasMenuOrPopupMutation(mutations)) {
+        syncMenuExportItem();
+        syncMenuProjectItem();
+        syncMoreNavPopup();
+      }
       scheduleUISync();
     });
     observer.observe(document.documentElement, {
@@ -9114,18 +9459,22 @@
         if (typeof origPushState === 'function') window.history.pushState = origPushState;
         if (typeof origReplaceState === 'function') window.history.replaceState = origReplaceState;
       } catch {}
+      try {
+        if (origPageFetch && pageWin.fetch?.__gxuQuotaTapped) pageWin.fetch = origPageFetch;
+      } catch {}
       document.removeEventListener('focusin', onFocusInQuickMention, true);
+      document.removeEventListener('scroll', onAnyScroll, { capture: true });
     };
 
     document.addEventListener(
       'transitionend',
       (e) => {
         const t = e?.target;
-        if (t && (t.matches?.(SIDENAV_SELECTOR) || t.closest?.(SIDENAV_SELECTOR))) {
-          mountQuotaWidget();
-          mountProjectsSection();
-          if (popoverOpen) positionPopover();
+        if (!t || !t.matches?.(`${SIDENAV_SELECTOR}, aside[data-test-id="side-nav"]`)) return;
+        if (e?.propertyName && !/^(?:width|min-width|max-width|transform|margin|left|flex)/i.test(e.propertyName)) {
+          return;
         }
+        scheduleUISync();
       },
       true
     );
@@ -9325,6 +9674,7 @@
       loadPendingNewChatProject,
       maybeAssignPendingNewChat,
       handleUrlTransitionIfNeeded,
+      trySyncQuotaFromUsagePageDom,
     });
   }
 
