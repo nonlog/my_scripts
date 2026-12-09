@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.1 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.2 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.1/);
-  assert.match(metaSource, /@version\s+2\.2\.1/);
+  assert.match(scriptSource, /@version\s+2\.2\.2/);
+  assert.match(metaSource, /@version\s+2\.2\.2/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -2279,7 +2279,7 @@ test('v2.2.0 project chat rows use native three-dot overflow menu with CDK ancho
   assert.match(labels, /Remove from API & Proxy/);
 });
 
-test('v2.2.1 supports Carbon React/Base-UI composer + Lexical @-mention chips and dedup', async () => {
+test('v2.2.2 supports Carbon React/Base-UI composer + Lexical @-mention chips and dedup', async () => {
   const env = createMiniDOM({ href: 'https:' + '//gemini.google.com/u/1/app' });
   const form = env.document.createElement('form');
   const grid = env.document.createElement('div');
@@ -2363,4 +2363,36 @@ test('v2.2.1 supports Carbon React/Base-UI composer + Lexical @-mention chips an
   assert.deepEqual(Array.from(res2.inserted), []);
   assert.deepEqual(Array.from(res2.skipped), ['Executor', 'Gemini Dev']);
   assert.equal(panelOpenCount, 2, 'deduplicates Lexical chips without reopening panel');
+});
+
+test('v2.2.2 treats React removal of quick mention button as external mutation and supports Chinese/structural Carbon hosts', () => {
+  const env = createMiniDOM({ href: 'https:' + '//gemini.google.com/u/1/app' });
+  const form = env.document.createElement('form');
+  const flexHost = env.document.createElement('div');
+  flexHost.style.display = 'flex';
+  const plusBtn = env.document.createElement('button');
+  plusBtn.setAttribute('type', 'button');
+  plusBtn.setAttribute('aria-label', '打开输入菜单');
+  flexHost.appendChild(plusBtn);
+  form.appendChild(flexHost);
+  const editor = env.document.createElement('div');
+  editor.setAttribute('data-test-id', 'prompt-input');
+  editor.setAttribute('contenteditable', 'true');
+  form.appendChild(editor);
+  env.document.body.appendChild(form);
+
+  assert.equal(env.hookApi.syncQuickMentionButton(), true);
+  const btn = env.document.getElementById('gxu-quick-mention-btn');
+  assert.ok(btn, 'mounts beside Chinese Carbon input menu button');
+  assert.equal(btn.parentElement, flexHost);
+
+  // Simulate React stripping our button during composer reconciliation
+  btn.remove();
+  assert.equal(
+    env.hookApi.hasExternalMutation([{ type: 'childList', target: flexHost, addedNodes: [], removedNodes: [btn] }]),
+    true,
+    'must treat external removal of mounted quick mention button as external mutation'
+  );
+  assert.equal(env.hookApi.syncQuickMentionButton(), true);
+  assert.equal(btn.parentElement, flexHost, 're-mounts cleanly after React removal');
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.1
+// @version      2.2.2
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -7444,22 +7444,39 @@
     );
   }
 
-  function findComposerInputArea() {
-    return (
-      document.querySelector('input-area-v2') ||
-      document.querySelector('.input-area-container') ||
-      findComposerEditor()?.closest?.('fieldset, .text-input-field, form, [class*="input-area"]') ||
-      null
-    );
+  function pickPreferredVisibleElement(selector) {
+    if (typeof document.querySelectorAll !== 'function') {
+      return document.querySelector?.(selector) || null;
+    }
+    const list = Array.from(document.querySelectorAll(selector));
+    if (list.length === 0) return null;
+    if (list.length === 1) return list[0];
+    for (const el of list) {
+      if (!el.isConnected) continue;
+      const rect = el.getBoundingClientRect?.();
+      if (rect && rect.width > 0 && rect.height > 0) return el;
+    }
+    return list[list.length - 1];
   }
 
   function findComposerEditor() {
     return (
-      document.querySelector('[data-test-id="prompt-input"][contenteditable="true"]') ||
-      document.querySelector('[data-lexical-editor="true"][contenteditable="true"]') ||
-      document.querySelector('input-area-v2 .ql-editor[contenteditable="true"]') ||
-      document.querySelector('rich-textarea .ql-editor[contenteditable="true"]') ||
-      document.querySelector('[role="textbox"][contenteditable="true"]') ||
+      pickPreferredVisibleElement('[data-test-id="prompt-input"][contenteditable="true"]') ||
+      pickPreferredVisibleElement('[data-lexical-editor="true"][contenteditable="true"]') ||
+      pickPreferredVisibleElement('input-area-v2 .ql-editor[contenteditable="true"]') ||
+      pickPreferredVisibleElement('rich-textarea .ql-editor[contenteditable="true"]') ||
+      pickPreferredVisibleElement('[role="textbox"][contenteditable="true"]') ||
+      null
+    );
+  }
+
+  function findComposerInputArea() {
+    const editor = findComposerEditor();
+    const fromEditor = editor?.closest?.('input-area-v2, .input-area-container, fieldset, .text-input-field, form, [class*="input-area"]');
+    if (fromEditor) return fromEditor;
+    return (
+      pickPreferredVisibleElement('input-area-v2') ||
+      pickPreferredVisibleElement('.input-area-container') ||
       null
     );
   }
@@ -8149,15 +8166,38 @@
       const txt = (b.innerText || b.textContent || '').trim().toLowerCase();
       if (
         aria.includes('input menu') ||
+        aria.includes('输入菜单') ||
+        aria.includes('輸入選單') ||
+        aria.includes('打开菜单') ||
         aria.includes('upload') ||
         aria.includes('add file') ||
+        aria.includes('attach') ||
         aria.includes('添加') ||
         aria.includes('上传') ||
+        aria.includes('上傳') ||
+        aria.includes('附件') ||
+        aria.includes('插入') ||
         txt === 'plus' ||
         txt === 'add'
       ) {
         plusBtn = b;
         break;
+      }
+    }
+    if (!plusBtn) {
+      for (const b of buttons) {
+        if (b.id === 'gxu-quick-mention-btn') continue;
+        if (editor && editor.contains?.(b)) continue;
+        if ((b.getAttribute?.('type') || '').toLowerCase() === 'submit') continue;
+        const dt = (b.getAttribute?.('data-test-id') || b.getAttribute?.('data-testid') || '').toLowerCase();
+        if (dt === 'bard-mode-menu-button' || dt.includes('send') || dt.includes('stop') || dt.includes('mic')) continue;
+        const aria = (b.getAttribute?.('aria-label') || '').toLowerCase();
+        if (/send|stop|mic|voice|live|submit|发送|傳送|停止|麦克风|麥克風|语音|語音/.test(aria)) continue;
+        const hasPopup = b.getAttribute?.('aria-haspopup');
+        if (hasPopup === 'menu' || hasPopup === 'true' || b.querySelector?.('svg')) {
+          plusBtn = b;
+          break;
+        }
       }
     }
     if (!plusBtn) return null;
@@ -8218,12 +8258,17 @@
 
     if (!fallbackHost) return false;
 
-    if (leadingHost) {
-      if (btn.parentElement !== leadingHost) {
-        leadingHost.appendChild(btn);
+    ownDomMutating++;
+    try {
+      if (leadingHost) {
+        if (btn.parentElement !== leadingHost || !btn.isConnected) {
+          leadingHost.appendChild(btn);
+        }
+      } else if (btn.parentElement !== fallbackHost || !btn.isConnected) {
+        fallbackHost.insertBefore(btn, fallbackHost.firstChild || null);
       }
-    } else if (btn.parentElement !== fallbackHost) {
-      fallbackHost.insertBefore(btn, fallbackHost.firstChild || null);
+    } finally {
+      ownDomMutating = Math.max(0, ownDomMutating - 1);
     }
 
     updateQuickMentionButtonState();
@@ -8285,14 +8330,35 @@
     return false;
   }
 
+  let ownDomMutating = 0;
+
+  function isProtectedMountedOwnNode(node) {
+    if (!node) return false;
+    if (
+      node === quickMentionBtnEl ||
+      node === projectsSectionEl ||
+      node === badgeEl ||
+      node === cardEl ||
+      node === railEl ||
+      node.id === 'gxu-quick-mention-btn'
+    ) {
+      return true;
+    }
+    return Boolean(quickMentionBtnEl && node.contains?.(quickMentionBtnEl));
+  }
+
   function hasExternalMutation(mutations) {
     if (!Array.isArray(mutations) || mutations.length === 0) return true;
     for (const m of mutations) {
       if (isOwnNode(m.target) || isTransientTooltipNode(m.target)) continue;
       if (m.type === 'childList') {
+        const removed = Array.from(m.removedNodes || []);
+        if (!ownDomMutating && removed.some((n) => isProtectedMountedOwnNode(n))) {
+          return true;
+        }
         const touched = [
           ...Array.from(m.addedNodes || []),
-          ...Array.from(m.removedNodes || []),
+          ...removed,
         ];
         if (touched.length > 0 && touched.every((n) => isOwnNode(n) || isTransientTooltipNode(n))) {
           continue;
@@ -8381,7 +8447,11 @@
     let cleanedUp = false;
     const observer = new MutationObserver((mutations) => {
       if (cleanedUp) return;
-      if (!hasExternalMutation(mutations)) return;
+      const quickMentionDetached = isQuickMentionEnabled() && (!quickMentionBtnEl || !quickMentionBtnEl.isConnected);
+      if (!quickMentionDetached && !hasExternalMutation(mutations)) return;
+      if (quickMentionDetached) {
+        syncQuickMentionButton();
+      }
       syncMenuExportItem();
       syncMenuProjectItem();
       syncMoreNavPopup();
@@ -8398,6 +8468,17 @@
         refreshQuota({ force: false });
       }
     }, POLL_INTERVAL_MS);
+    const quickMentionGuardId = setInterval(() => {
+      if (!cleanedUp && !document.hidden && isQuickMentionEnabled() && (!quickMentionBtnEl || !quickMentionBtnEl.isConnected)) {
+        syncQuickMentionButton();
+      }
+    }, 1200);
+    const onFocusInQuickMention = () => {
+      if (!cleanedUp && isQuickMentionEnabled() && (!quickMentionBtnEl || !quickMentionBtnEl.isConnected)) {
+        syncQuickMentionButton();
+      }
+    };
+    document.addEventListener('focusin', onFocusInQuickMention, true);
     window.__GXU_COMPANION_CLEANUP__ = () => {
       cleanedUp = true;
       try {
@@ -8406,6 +8487,8 @@
         // Ignore
       }
       clearInterval(intervalId);
+      clearInterval(quickMentionGuardId);
+      document.removeEventListener('focusin', onFocusInQuickMention, true);
     };
 
     document.addEventListener(
