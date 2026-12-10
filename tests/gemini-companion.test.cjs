@@ -2853,3 +2853,74 @@ test('renderProjectsSection sorts chats by Gemini All recency order with addedAt
     'conv_unindexed_older',
   ]);
 });
+
+test('supports Chinese Angular gem-mode-menu Auto High with pre-mounted hidden shell, inline submenu radios, and compact Neon高 label', async () => {
+  const env = createMiniDOM({
+    href: 'https://gemini.google.com/u/1/app',
+  });
+
+  const modeBtn = env.document.createElement('button');
+  modeBtn.setAttribute('aria-label', '打开模式选择器，当前模式为“Gemini Neon”');
+  modeBtn.textContent = 'Neon';
+  modeBtn._rect = { left: 1670, top: 756, right: 1740, bottom: 792, width: 70, height: 36 };
+  env.document.body.appendChild(modeBtn);
+
+  const gemMenu = env.document.createElement('div');
+  gemMenu.setAttribute('data-test-id', 'gem-mode-menu');
+  gemMenu.setAttribute('role', 'menu');
+  gemMenu._rect = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+  env.document.body.appendChild(gemMenu);
+
+  let highClicks = 0;
+  modeBtn.addEventListener('click', () => {
+    setTimeout(() => {
+      gemMenu._rect = { left: 1580, top: 820, right: 1820, bottom: 1160, width: 240, height: 340 };
+      gemMenu.children = [];
+      const neonOpt = env.document.createElement('gem-menu-item');
+      neonOpt.setAttribute('role', 'menuitemradio');
+      neonOpt.setAttribute('jslog', '242569;track:click');
+      neonOpt.setAttribute('aria-checked', 'true');
+      neonOpt.textContent = '更深入的分析 4 Neon';
+      gemMenu.appendChild(neonOpt);
+
+      const subTrigger = env.document.createElement('gem-menu-item');
+      subTrigger.setAttribute('role', 'menuitem');
+      subTrigger.setAttribute('jslog', '323337;track:click');
+      subTrigger.textContent = '思考等级';
+      subTrigger.addEventListener('click', () => {
+        for (const [label, desc, checked, isHigh] of [
+          ['低', '快速、高效', 'true', false],
+          ['中', '深度适中', 'false', false],
+          ['高', '超级详尽', 'false', true],
+        ]) {
+          const radio = env.document.createElement('gem-menu-item');
+          radio.setAttribute('role', 'menuitemradio');
+          radio.setAttribute('jslog', '323336;track:click');
+          radio.setAttribute('aria-checked', checked);
+          radio.textContent = `${label} ${desc}`;
+          radio._rect = { left: 1830, top: 1050, right: 2010, bottom: 1100, width: 180, height: 50 };
+          if (isHigh) {
+            radio.addEventListener('click', () => {
+              highClicks += 1;
+              radio.setAttribute('aria-checked', 'true');
+              modeBtn.setAttribute('aria-label', '打开模式选择器，当前模式为“Neon 高”');
+              modeBtn.textContent = 'Neon高';
+              setTimeout(() => {
+                gemMenu._rect = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+              }, 40);
+            });
+          }
+          gemMenu.appendChild(radio);
+        }
+      });
+      gemMenu.appendChild(subTrigger);
+    }, 50);
+  });
+
+  assert.equal(env.hookApi.ensureHighThinkingLevel(), true, 'starts Auto High on Chinese mode button');
+  await new Promise((r) => setTimeout(r, 450));
+  assert.equal(highClicks, 1, 'clicks inline High radio inside gem-mode-menu');
+  assert.equal(modeBtn.textContent, 'Neon高');
+  assert.equal(gemMenu._rect.width, 0, 'leaves gem-mode-menu closed without re-opening');
+  assert.equal(env.hookApi.ensureHighThinkingLevel(), false, 'recognizes compact Neon高 label as already high');
+});
