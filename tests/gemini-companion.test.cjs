@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.9 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.10 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.9/);
-  assert.match(metaSource, /@version\s+2\.2\.9/);
+  assert.match(scriptSource, /@version\s+2\.2\.10/);
+  assert.match(metaSource, /@version\s+2\.2\.10/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -2702,4 +2702,20 @@ test('v2.2.6 extracts aliased if_can_see_usage_limits.rpcs.getUsageInfo across m
     true,
     'still reacts to theme class mutations on body'
   );
+});
+
+test('v2.2.10 ignores off-screen actions-menu-button whose aria-label contains "settings" and anchors quota badge to visible footer gear', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/app/abc123' });
+  const fakeChatAction = env.document.createElement('button');
+  fakeChatAction.setAttribute('data-test-id', 'actions-menu-button');
+  fakeChatAction.setAttribute('aria-label', 'More options for Do not modify BIOS settings on Windows PC');
+  fakeChatAction._rect = { left: 252, top: 927, right: 276, bottom: 951, width: 24, height: 24 };
+  env.sidenav.appendChild(fakeChatAction);
+
+  env.hookApi.mountQuotaWidget();
+  const badge = env.document.getElementById('gxu-avatar-quota');
+  assert.ok(badge, 'quota badge exists');
+  assert.equal(badge.getAttribute('data-hidden'), null, 'quota badge remains visible');
+  const topPx = parseInt(badge.style.top, 10);
+  assert.ok(topPx < 880, `quota badge anchored to footer gear (${topPx}px), not off-screen chat action (922px)`);
 });

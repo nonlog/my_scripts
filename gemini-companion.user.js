@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.9
+// @version      2.2.10
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -2896,7 +2896,8 @@
   function findSettingsGearButton() {
     const scope = document.querySelector(SIDENAV_SELECTOR) || document;
     const buttons = Array.from(scope.querySelectorAll('button, [role="button"]'));
-    const minBottomTop = (window.innerHeight || 800) * 0.5;
+    const viewportH = window.innerHeight || 800;
+    const minBottomTop = viewportH * 0.5;
     let best = null;
     let bestScore = -1;
     let bestBottom = -1;
@@ -2905,14 +2906,18 @@
     let fallbackBottom = -1;
 
     for (const btn of buttons) {
+      const testId = (btn.getAttribute('data-test-id') || btn.getAttribute('data-testid') || '').toLowerCase();
+      const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
       if (
-        btn.closest?.('conversations-list, .conversations-container, [data-test-id="all-conversations"], #gxu-projects-section, #gxu-avatar-quota, #gxu-quota-popover')
+        testId === 'actions-menu-button' ||
+        /^more options for\b|更多选项/.test(aria) ||
+        btn.closest?.(
+          'conversations-list, .conversations-container, .conversation-items-container, [data-test-id="all-conversations"], [data-test-id="conversation"], #gxu-projects-section, #gxu-avatar-quota, #gxu-quota-popover'
+        )
       ) {
         continue;
       }
 
-      const testId = (btn.getAttribute('data-test-id') || btn.getAttribute('data-testid') || '').toLowerCase();
-      const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
       const titleAttr = (btn.getAttribute('title') || '').toLowerCase();
       const hasSettingsIconAttr = Boolean(
         btn.querySelector?.('mat-icon[fonticon="settings"], [data-mat-icon-name="settings"]')
@@ -2921,8 +2926,9 @@
         ? btn.querySelector?.('mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded, .material-symbols-outlined')
         : null;
       const hasSettingsIconText = Boolean(iconEl && (iconEl.textContent || '').trim() === 'settings');
+      const hasSettingsTestId = testId.includes('settings');
       const matchesAttr =
-        testId.includes('settings') ||
+        hasSettingsTestId ||
         /settings|设置|設定|preferences|偏好/.test(aria) ||
         /settings|设置|設定|preferences|偏好/.test(titleAttr);
 
@@ -2930,14 +2936,14 @@
       if (btn.getBoundingClientRect) {
         const r = btn.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0 || r.left > 440 || r.height > 64 || r.width > 280) continue;
-        if (r.top < minBottomTop) continue;
+        if (r.top < minBottomTop || r.bottom > viewportH + 4) continue;
         rect = r;
       }
 
       if (!hasSettingsIconAttr && !hasSettingsIconText && !matchesAttr) {
         // Fallback for React Island footer gear button rendered with inline <svg> and no settings aria-label
         if (
-          rect.top >= (window.innerHeight || 800) * 0.72 &&
+          rect.top >= viewportH * 0.72 &&
           rect.left >= 150 &&
           rect.width >= 20 &&
           rect.width <= 64 &&
@@ -2957,6 +2963,7 @@
 
       const isNativeButton = String(btn.tagName || '').toUpperCase() === 'BUTTON';
       const score =
+        (hasSettingsTestId ? 8 : 0) +
         (isNativeButton ? 4 : 0) +
         (hasSettingsIconAttr || hasSettingsIconText ? 2 : 0) +
         (matchesAttr ? 1 : 0);
