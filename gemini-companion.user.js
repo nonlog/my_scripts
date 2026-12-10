@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.11
+// @version      2.2.12
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -7217,6 +7217,11 @@
         : null;
 
     const sidebarMap = convMap instanceof Map ? convMap : buildNativeSidebarConvMap();
+    const sidebarOrderMap = new Map();
+    let sidebarOrderIdx = 0;
+    for (const cid of sidebarMap.keys()) {
+      sidebarOrderMap.set(cid, sidebarOrderIdx++);
+    }
     const runningConvIds = new Set();
     for (const proj of state.projects) {
       for (const item of proj.items) {
@@ -7224,6 +7229,28 @@
           runningConvIds.add(item.convId);
         }
       }
+    }
+
+    const sortProjectItems = (items) =>
+      items
+        .map((it, idx) => ({
+          it,
+          idx,
+          running: runningConvIds.has(it.convId) ? 0 : 1,
+          recencyRank: sidebarOrderMap.has(it.convId) ? sidebarOrderMap.get(it.convId) : Number.MAX_SAFE_INTEGER,
+          addedAt: Number.isFinite(Number(it?.addedAt)) ? Number(it.addedAt) : 0,
+        }))
+        .sort((a, b) => {
+          if (a.running !== b.running) return a.running - b.running;
+          if (a.recencyRank !== b.recencyRank) return a.recencyRank - b.recencyRank;
+          if (a.addedAt !== b.addedAt) return b.addedAt - a.addedAt;
+          return a.idx - b.idx;
+        })
+        .map((entry) => entry.it);
+
+    const orderedItemsByProjId = new Map();
+    for (const proj of state.projects) {
+      orderedItemsByProjId.set(proj.id, sortProjectItems(proj.items));
     }
 
     if (projectsAddCurrentBtn) {
@@ -7248,7 +7275,7 @@
         color: p.color,
         icon: p.icon || 'folder',
         collapsed: p.collapsed,
-        items: p.items.map((it) => `${it.convId}:${it.title}`),
+        items: (orderedItemsByProjId.get(p.id) || p.items).map((it) => `${it.convId}:${it.title}`),
       })),
     });
     if (!force && renderSig === lastProjectsRenderSig) return;
@@ -7375,10 +7402,7 @@
           h('div', { className: 'gxu-proj-empty', textContent: uiText('Use ⋯ on any chat to add here', '通过对话旁的 ⋯ 添加到此项目') })
         );
       } else {
-        const orderedItems = [
-          ...proj.items.filter((it) => runningConvIds.has(it.convId)),
-          ...proj.items.filter((it) => !runningConvIds.has(it.convId)),
-        ];
+        const orderedItems = orderedItemsByProjId.get(proj.id) || sortProjectItems(proj.items);
         for (const item of orderedItems) {
           const isCurrent = activeConvId && item.convId === activeConvId;
           const isRunning = runningConvIds.has(item.convId);

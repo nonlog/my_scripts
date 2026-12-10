@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.11 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.12 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.11/);
-  assert.match(metaSource, /@version\s+2\.2\.11/);
+  assert.match(scriptSource, /@version\s+2\.2\.12/);
+  assert.match(metaSource, /@version\s+2\.2\.12/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -2808,4 +2808,48 @@ test('v2.2.11 fixes false-positive Stop control on sidebar chat menu, strips str
     1,
     'strictly keeps only 1 quick @ mention button'
   );
+});
+
+test('renderProjectsSection sorts chats by Gemini All recency order with addedAt fallback', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/app/conv_unindexed_older' });
+  env.sidenav.remove();
+  const aside = env.document.createElement('aside');
+  aside.setAttribute('data-test-id', 'side-nav');
+  aside._rect = { left: 0, top: 0, right: 280, bottom: 900, width: 280, height: 900 };
+  const scrollWrap = env.document.createElement('div');
+  const newChatLink = env.document.createElement('a');
+  newChatLink.setAttribute('href', '/app');
+  newChatLink.textContent = 'New chat';
+  const chatsSec = env.document.createElement('section');
+
+  // Native All order (newest active first): conv_active_now -> conv_middle
+  const linkNew = env.document.createElement('a');
+  linkNew.setAttribute('href', '/u/1/app/conv_active_now');
+  linkNew.textContent = 'Most Recently Active';
+  const linkMid = env.document.createElement('a');
+  linkMid.setAttribute('href', '/u/1/app/conv_middle');
+  linkMid.textContent = 'Second Recently Active';
+  chatsSec.appendChild(linkNew);
+  chatsSec.appendChild(linkMid);
+  scrollWrap.appendChild(newChatLink);
+  scrollWrap.appendChild(chatsSec);
+  aside.appendChild(scrollWrap);
+  env.document.body.appendChild(aside);
+
+  // Stored project items in non-chronological added order (includes two unindexed older chats)
+  const proj = env.hookApi.createProject('Work', '#1a73e8', 'folder');
+  env.hookApi.assignConversationToProject(proj.id, { convId: 'conv_unindexed_older', title: 'Unindexed Older', addedAt: 1000 });
+  env.hookApi.assignConversationToProject(proj.id, { convId: 'conv_active_now', title: 'Most Recently Active', addedAt: 2000 });
+  env.hookApi.assignConversationToProject(proj.id, { convId: 'conv_unindexed_newer', title: 'Unindexed Newer', addedAt: 3000 });
+  env.hookApi.assignConversationToProject(proj.id, { convId: 'conv_middle', title: 'Second Recently Active', addedAt: 4000 });
+
+  env.hookApi.mountProjectsSection();
+  const rows = env.document.querySelectorAll('#gxu-projects-section .gxu-proj-chat-row');
+  const renderedIds = rows.map((r) => r.getAttribute('data-conv-id'));
+  assert.deepEqual(renderedIds, [
+    'conv_active_now',
+    'conv_middle',
+    'conv_unindexed_newer',
+    'conv_unindexed_older',
+  ]);
 });
