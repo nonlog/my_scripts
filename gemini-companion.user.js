@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.10
+// @version      2.2.11
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -19,7 +19,16 @@
 
   if (window.top !== window.self) return;
 
-  // Clean up any older instance + DOM nodes if hot-reloaded in ScriptCat / Tampermonkey
+  const INSTANCE_ID = 'gxu_' + Math.random().toString(36).slice(2) + '_' + Date.now();
+
+  // Clean up any older instance + DOM nodes if hot-reloaded or duplicated across script managers/sandboxes
+  try {
+    if (typeof CustomEvent === 'function' && typeof document?.dispatchEvent === 'function') {
+      document.dispatchEvent(new CustomEvent('gxu-companion-cleanup', { detail: { instanceId: INSTANCE_ID } }));
+    }
+  } catch {
+    // Ignore
+  }
   try {
     window.__GXU_COMPANION_CLEANUP__?.();
   } catch {
@@ -39,10 +48,15 @@
     'gxu-quick-mention-btn',
     'gxu-quick-mention-menu',
   ]) {
-    document.getElementById(staleId)?.remove?.();
+    const matches = document.querySelectorAll?.(`#${staleId}`) || [];
+    if (matches.length > 0) {
+      for (const node of Array.from(matches)) node.remove?.();
+    } else {
+      document.getElementById?.(staleId)?.remove?.();
+    }
   }
   for (const staleEl of Array.from(
-    document.querySelectorAll?.('[data-gxu-connectors-row="true"], [data-gxu-more-folded="true"], .gxu-all-proj-icon, #gxu-menu-project-item, #gxu-menu-project-remove') || []
+    document.querySelectorAll?.('[data-gxu-connectors-row="true"], [data-gxu-more-folded="true"], .gxu-all-proj-icon, .gxu-quick-mention-btn, #gxu-menu-project-item, #gxu-menu-project-remove') || []
   )) {
     staleEl.remove?.();
   }
@@ -4580,7 +4594,28 @@
     const controls = document.querySelectorAll?.(
       '.send-button.stop, button[aria-label*="Stop" i], button[aria-label*="停止"], mat-icon[fonticon="stop"], [data-mat-icon-name="stop"]'
     ) || [];
-    return Array.from(controls).find(isElementRendered) || null;
+    return Array.from(controls).find((el) => {
+      if (!isElementRendered(el)) return false;
+      // Never match sidebar items (e.g. a chat's "More options for ... STOP ..." button)
+      if (
+        el.closest?.(
+          'aside[data-test-id="side-nav"], bard-sidenav, side-navigation-v2, sidenav-island-host, conversations-list, #gxu-projects-section'
+        )
+      ) {
+        return false;
+      }
+      const dt = (el.getAttribute?.('data-test-id') || el.getAttribute?.('data-testid') || '').toLowerCase();
+      if (dt === 'actions-menu-button' || dt.includes('menu-button')) return false;
+      if (el.getAttribute?.('aria-haspopup') === 'menu') return false;
+      const isDirectStopIcon =
+        el.classList?.contains?.('stop') ||
+        el.getAttribute?.('fonticon') === 'stop' ||
+        el.getAttribute?.('data-mat-icon-name') === 'stop';
+      if (isDirectStopIcon) return true;
+      const aria = String(el.getAttribute?.('aria-label') || '').trim();
+      if (!aria || aria.length > 48) return false;
+      return /^(?:stop(?:\s|$)|停止)/i.test(aria);
+    }) || null;
   }
 
   function isCurrentlyGenerating() {
@@ -5734,7 +5769,7 @@
       document.querySelectorAll?.(
         'bard-sidenav [data-conversation-id], side-navigation-v2 [data-conversation-id], aside[data-test-id="side-nav"] [data-conversation-id], aside [data-conversation-id], nav [data-conversation-id]'
       ) || []
-    ).find((el) => !projectsSectionEl?.contains?.(el) && normalizeConversationId(el.getAttribute?.('data-conversation-id') || '') === id);
+    ).find((el) => !projectsSectionEl?.contains?.(el) && !el.closest?.('#gxu-projects-section') && normalizeConversationId(el.getAttribute?.('data-conversation-id') || '') === id);
     if (byAttr) {
       return byAttr.matches?.('a, button') ? byAttr : (byAttr.querySelector?.('a, button') || byAttr);
     }
@@ -5745,7 +5780,7 @@
     );
     return (
       links.find((a) => {
-        if (projectsSectionEl?.contains?.(a)) return false;
+        if (projectsSectionEl?.contains?.(a) || a.closest?.('#gxu-projects-section') || a.classList?.contains?.('gxu-proj-chat-link')) return false;
         const href = a.getAttribute?.('href') || '';
         return normalizeConversationId(href) === id;
       }) || null
@@ -5770,7 +5805,7 @@
       document.querySelectorAll?.(
         'bard-sidenav [data-conversation-id], side-navigation-v2 [data-conversation-id], aside[data-test-id="side-nav"] [data-conversation-id], gem-nav-list-item[data-conversation-id], aside [data-conversation-id], nav [data-conversation-id]'
       ) || []
-    ).find((el) => !projectsSectionEl?.contains?.(el) && normalizeConversationId(el.getAttribute?.('data-conversation-id') || '') === id);
+    ).find((el) => !projectsSectionEl?.contains?.(el) && !el.closest?.('#gxu-projects-section') && normalizeConversationId(el.getAttribute?.('data-conversation-id') || '') === id);
     const link = byAttr || findNativeConversationLink(id);
     if (!link) return null;
     const container = link.closest?.('.conversation-items-container, gem-nav-list-item, li');
@@ -7023,7 +7058,13 @@
     const map = new Map();
     const links = document.querySelectorAll?.(NATIVE_SIDEBAR_LINK_SELECTOR) || [];
     for (const link of links) {
-      if (projectsSectionEl?.contains?.(link)) continue;
+      if (
+        projectsSectionEl?.contains?.(link) ||
+        link.closest?.('#gxu-projects-section') ||
+        link.classList?.contains?.('gxu-proj-chat-link')
+      ) {
+        continue;
+      }
       if (link.getAttribute?.('data-gxu-proj-dot')) link.removeAttribute?.('data-gxu-proj-dot');
       if (link.getAttribute?.('data-gxu-dot-host')) link.removeAttribute?.('data-gxu-dot-host');
       const convId = normalizeConversationId(
@@ -7899,6 +7940,9 @@
 
   function mountProjectsSection() {
     createProjectsSectionDOM();
+    for (const dup of Array.from(document.querySelectorAll?.('#gxu-projects-section') || [])) {
+      if (dup !== projectsSectionEl) dup.remove?.();
+    }
     ensureProjectStateLoaded();
     syncCompactTopNav();
     syncNotebooksReplacement();
@@ -7957,12 +8001,23 @@
       }
     }
 
+    // Purge any stray .gxu-all-proj-icon inside #gxu-projects-section (icons belong ONLY on All chats)
+    for (const stray of Array.from(document.querySelectorAll?.('#gxu-projects-section .gxu-all-proj-icon') || [])) {
+      stray.remove?.();
+    }
+
     const links =
       convMapOrFlag instanceof Map
         ? Array.from(convMapOrFlag.values())
         : Array.from(document.querySelectorAll?.(NATIVE_SIDEBAR_LINK_SELECTOR) || []);
     for (const link of links) {
-      if (projectsSectionEl?.contains?.(link)) continue;
+      if (
+        projectsSectionEl?.contains?.(link) ||
+        link.closest?.('#gxu-projects-section') ||
+        link.classList?.contains?.('gxu-proj-chat-link')
+      ) {
+        continue;
+      }
       if (link.getAttribute?.('data-gxu-proj-dot')) link.removeAttribute?.('data-gxu-proj-dot');
       if (link.getAttribute?.('data-gxu-dot-host')) link.removeAttribute?.('data-gxu-dot-host');
       const convId = normalizeConversationId(
@@ -9116,6 +9171,9 @@
   function syncQuickMentionButton() {
     if (!isQuickMentionEnabled()) {
       quickMentionBtnEl?.remove?.();
+      for (const dup of Array.from(document.querySelectorAll?.('#gxu-quick-mention-btn, .gxu-quick-mention-btn') || [])) {
+        dup.remove?.();
+      }
       closeQuickMentionMenu();
       return false;
     }
@@ -9147,6 +9205,9 @@
 
     ownDomMutating++;
     try {
+      for (const dup of Array.from(document.querySelectorAll?.('#gxu-quick-mention-btn, .gxu-quick-mention-btn') || [])) {
+        if (dup !== btn) dup.remove?.();
+      }
       if (leadingHost) {
         if (btn.parentElement !== leadingHost || !btn.isConnected) {
           leadingHost.appendChild(btn);
@@ -9512,7 +9573,8 @@
       }
     };
     document.addEventListener('focusin', onFocusInQuickMention, true);
-    window.__GXU_COMPANION_CLEANUP__ = () => {
+    const doCleanup = () => {
+      if (cleanedUp) return;
       cleanedUp = true;
       try {
         observer.disconnect();
@@ -9531,7 +9593,30 @@
       } catch {}
       document.removeEventListener('focusin', onFocusInQuickMention, true);
       document.removeEventListener('scroll', onAnyScroll, { capture: true });
+      document.removeEventListener('gxu-companion-cleanup', onExternalCleanup);
+      for (const el of [
+        projectsSectionEl,
+        quickMentionBtnEl,
+        quickMentionMenuEl,
+        badgeEl,
+        popoverEl,
+        railEl,
+        cardEl,
+        projectPickerEl,
+        projectActionsMenuEl,
+        projectModalBackdropEl,
+      ]) {
+        try {
+          el?.remove?.();
+        } catch {}
+      }
     };
+    const onExternalCleanup = (e) => {
+      if (e?.detail?.instanceId && e.detail.instanceId === INSTANCE_ID) return;
+      doCleanup();
+    };
+    document.addEventListener('gxu-companion-cleanup', onExternalCleanup);
+    window.__GXU_COMPANION_CLEANUP__ = doCleanup;
 
     document.addEventListener(
       'transitionend',
@@ -9742,6 +9827,8 @@
       maybeAssignPendingNewChat,
       handleUrlTransitionIfNeeded,
       trySyncQuotaFromUsagePageDom,
+      findStopControl,
+      isConversationRunningInSidebar,
     });
   }
 

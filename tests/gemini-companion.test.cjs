@@ -267,7 +267,7 @@ function createMiniDOM({
     }
 
     matchesSimple(sel) {
-      const tokens = sel.trim().split(/\s+/).filter(Boolean);
+      const tokens = sel.trim().match(/(?:\[[^\]]*\]|[^\s])+/g) || [];
       if (tokens.length === 0) return false;
       if (!this.matchesCompound(tokens[tokens.length - 1])) return false;
       let cur = this.parentElement;
@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.10 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.11 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.10/);
-  assert.match(metaSource, /@version\s+2\.2\.10/);
+  assert.match(scriptSource, /@version\s+2\.2\.11/);
+  assert.match(metaSource, /@version\s+2\.2\.11/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -2718,4 +2718,94 @@ test('v2.2.10 ignores off-screen actions-menu-button whose aria-label contains "
   assert.equal(badge.getAttribute('data-hidden'), null, 'quota badge remains visible');
   const topPx = parseInt(badge.style.top, 10);
   assert.ok(topPx < 880, `quota badge anchored to footer gear (${topPx}px), not off-screen chat action (922px)`);
+});
+
+test('v2.2.11 fixes false-positive Stop control on sidebar chat menu, strips stray project icons inside #gxu-projects-section, and deduplicates @ mention button', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/app/12201ac0b48547b8' });
+
+  // 1. Sidebar "More options for ... STOP ..." button must NOT trigger findStopControl / false running spinner
+  const sidebarStopPromptBtn = env.document.createElement('button');
+  sidebarStopPromptBtn.setAttribute('aria-label', 'More options for Diagnose Windows PC.\nSTOP and wait for my approval.');
+  sidebarStopPromptBtn._rect = { left: 252, top: 3427, right: 276, bottom: 3451, width: 24, height: 24 };
+  env.sidenav.appendChild(sidebarStopPromptBtn);
+  assert.equal(env.hookApi.findStopControl(), null, 'sidebar actions button mentioning STOP is not a stop control');
+  assert.equal(
+    env.hookApi.isConversationRunningInSidebar('12201ac0b48547b8', '12201ac0b48547b8'),
+    false,
+    'completed active chat is not flagged running'
+  );
+
+  // Real composer stop button outside sidebar IS detected
+  const realStopBtn = env.document.createElement('button');
+  realStopBtn.setAttribute('aria-label', 'Stop response');
+  realStopBtn._rect = { left: 600, top: 680, right: 636, bottom: 716, width: 36, height: 36 };
+  env.document.body.appendChild(realStopBtn);
+  assert.equal(env.hookApi.findStopControl(), realStopBtn, 'real Stop response button is detected');
+  realStopBtn.remove();
+
+  // 2. Project child links inside #gxu-projects-section must NEVER receive .gxu-all-proj-icon
+  env.sidenav.remove();
+  const aside = env.document.createElement('aside');
+  aside.setAttribute('data-test-id', 'side-nav');
+  aside._rect = { left: 0, top: 0, right: 280, bottom: 900, width: 280, height: 900 };
+  const scrollWrap = env.document.createElement('div');
+  const newChatLink = env.document.createElement('a');
+  newChatLink.setAttribute('href', '/app');
+  newChatLink.textContent = 'New chat';
+  const chatsSec = env.document.createElement('section');
+  const nativeChatLink = env.document.createElement('a');
+  nativeChatLink.setAttribute('href', '/u/1/app/12201ac0b48547b8');
+  nativeChatLink.textContent = 'Conduit 同步故障排查与优化';
+  chatsSec.appendChild(nativeChatLink);
+  scrollWrap.appendChild(newChatLink);
+  scrollWrap.appendChild(chatsSec);
+  aside.appendChild(scrollWrap);
+  env.document.body.appendChild(aside);
+
+  const proj = env.hookApi.createProject('Windows', '#1a73e8', 'windows');
+  env.hookApi.assignConversationToProject(proj.id, { convId: '12201ac0b48547b8', title: 'Conduit 同步故障排查与优化' });
+  env.hookApi.mountProjectsSection();
+  const projSection = env.document.getElementById('gxu-projects-section');
+  assert.ok(projSection, 'projects section mounted');
+  const strayIcon = env.document.createElement('span');
+  strayIcon.className = 'gxu-all-proj-icon';
+  const projLink = projSection.querySelector('.gxu-proj-chat-link');
+  assert.ok(projLink, 'project chat link exists');
+  projLink.appendChild(strayIcon);
+  env.hookApi.syncNativeConversationDots();
+  assert.equal(
+    projSection.querySelectorAll('.gxu-all-proj-icon').length,
+    0,
+    'purges and never injects .gxu-all-proj-icon inside #gxu-projects-section'
+  );
+  assert.equal(
+    nativeChatLink.querySelectorAll('.gxu-all-proj-icon').length,
+    1,
+    'keeps .gxu-all-proj-icon on native All conversation link'
+  );
+
+  // 3. Deduplicates duplicate #gxu-quick-mention-btn in composer
+  const form = env.document.createElement('form');
+  const flexHost = env.document.createElement('div');
+  flexHost.style.display = 'flex';
+  const plusBtn = env.document.createElement('button');
+  plusBtn.setAttribute('aria-label', 'Open input menu');
+  const dupBtn = env.document.createElement('button');
+  dupBtn.id = 'gxu-quick-mention-btn';
+  dupBtn.className = 'gxu-quick-mention-btn';
+  flexHost.appendChild(plusBtn);
+  flexHost.appendChild(dupBtn);
+  form.appendChild(flexHost);
+  const editor = env.document.createElement('div');
+  editor.setAttribute('data-test-id', 'prompt-input');
+  editor.setAttribute('contenteditable', 'true');
+  form.appendChild(editor);
+  env.document.body.appendChild(form);
+
+  assert.equal(env.hookApi.syncQuickMentionButton(), true);
+  assert.equal(
+    env.document.querySelectorAll('#gxu-quick-mention-btn, .gxu-quick-mention-btn').length,
+    1,
+    'strictly keeps only 1 quick @ mention button'
+  );
 });
