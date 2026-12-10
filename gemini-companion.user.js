@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.8
+// @version      2.2.9
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -734,7 +734,7 @@
       /* Flat, flush badge in the sidebar footer gap (isolated on body to prevent Angular hover/reflow loops) */
       .gxu-avatar-quota {
         position: fixed;
-        z-index: 950;
+        z-index: 1100;
         display: inline-flex;
         flex-direction: column;
         justify-content: center;
@@ -2900,31 +2900,59 @@
     let best = null;
     let bestScore = -1;
     let bestBottom = -1;
+    let fallbackIconBtn = null;
+    let fallbackRight = -1;
+    let fallbackBottom = -1;
 
     for (const btn of buttons) {
-      if (btn.closest?.('conversations-list, .conversations-container, [data-test-id="all-conversations"]')) {
+      if (
+        btn.closest?.('conversations-list, .conversations-container, [data-test-id="all-conversations"], #gxu-projects-section, #gxu-avatar-quota, #gxu-quota-popover')
+      ) {
         continue;
       }
 
-      const testId = (btn.getAttribute('data-test-id') || '').toLowerCase();
+      const testId = (btn.getAttribute('data-test-id') || btn.getAttribute('data-testid') || '').toLowerCase();
       const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
+      const titleAttr = (btn.getAttribute('title') || '').toLowerCase();
       const hasSettingsIconAttr = Boolean(
         btn.querySelector?.('mat-icon[fonticon="settings"], [data-mat-icon-name="settings"]')
       );
       const iconEl = !hasSettingsIconAttr
-        ? btn.querySelector?.('mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded')
+        ? btn.querySelector?.('mat-icon, .google-symbols, .luminous-symbols, .material-symbols-rounded, .material-symbols-outlined')
         : null;
       const hasSettingsIconText = Boolean(iconEl && (iconEl.textContent || '').trim() === 'settings');
-      const matchesAttr = testId.includes('settings') || /settings|设置|設定/.test(aria);
+      const matchesAttr =
+        testId.includes('settings') ||
+        /settings|设置|設定|preferences|偏好/.test(aria) ||
+        /settings|设置|設定|preferences|偏好/.test(titleAttr);
 
-      if (!hasSettingsIconAttr && !hasSettingsIconText && !matchesAttr) continue;
-
-      let rect = { left: 224, top: 850, bottom: 882, width: 32, height: 32 };
+      let rect = { left: 224, right: 256, top: 850, bottom: 882, width: 32, height: 32 };
       if (btn.getBoundingClientRect) {
         const r = btn.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0 || r.left > 440 || r.height > 64 || r.width > 280) continue;
         if (r.top < minBottomTop) continue;
         rect = r;
+      }
+
+      if (!hasSettingsIconAttr && !hasSettingsIconText && !matchesAttr) {
+        // Fallback for React Island footer gear button rendered with inline <svg> and no settings aria-label
+        if (
+          rect.top >= (window.innerHeight || 800) * 0.72 &&
+          rect.left >= 150 &&
+          rect.width >= 20 &&
+          rect.width <= 64 &&
+          rect.height >= 20 &&
+          rect.height <= 64 &&
+          !btn.querySelector?.('img') &&
+          Boolean(btn.querySelector?.('svg, mat-icon, .google-symbols, .luminous-symbols'))
+        ) {
+          if (rect.bottom > fallbackBottom + 4 || (Math.abs(rect.bottom - fallbackBottom) <= 4 && rect.right > fallbackRight)) {
+            fallbackIconBtn = btn;
+            fallbackRight = rect.right;
+            fallbackBottom = rect.bottom;
+          }
+        }
+        continue;
       }
 
       const isNativeButton = String(btn.tagName || '').toUpperCase() === 'BUTTON';
@@ -2939,7 +2967,7 @@
         bestBottom = rect.bottom;
       }
     }
-    return best;
+    return best || fallbackIconBtn;
   }
 
   let lastBadgeLayout = { hidden: true, left: -9999, top: -9999, width: -9999 };
@@ -2974,23 +3002,39 @@
   function computeProfileRightEdge(gear, sidenav, gearRect) {
     // Measure only within the footer row horizontally aligned with the Settings gear so conversation list items never interfere
     let maxRight = 84;
+    let avatarRight = 0;
     const scope = findFooterScope(gear, sidenav);
     if (!scope) return maxRight;
     const gearCenterY = gearRect.top + gearRect.height / 2;
+    const isHiddenEl = (el) => {
+      if (!el || typeof getComputedStyle !== 'function') return false;
+      try {
+        const st = getComputedStyle(el);
+        if (st?.display === 'none' || st?.visibility === 'hidden' || st?.opacity === '0') return true;
+        const pr = el.getBoundingClientRect?.();
+        if (pr && pr.width <= 2 && pr.height <= 2) return true;
+      } catch {}
+      return false;
+    };
     const inRowBand = (r) =>
       r &&
-      r.width > 0 &&
-      r.height > 0 &&
+      r.width > 1 &&
+      r.height > 1 &&
       r.height <= 72 &&
       Math.abs(r.top + r.height / 2 - gearCenterY) <= 22 &&
       r.right < gearRect.left - 8;
 
     if (scope.querySelectorAll) {
       for (const media of scope.querySelectorAll('img, svg')) {
-        if (gear.contains?.(media) || projectsSectionEl?.contains?.(media) || badgeEl?.contains?.(media)) continue;
+        if (gear.contains?.(media) || projectsSectionEl?.contains?.(media) || badgeEl?.contains?.(media) || isHiddenEl(media)) continue;
         const r = media.getBoundingClientRect?.();
-        if (inRowBand(r) && r.right > maxRight) {
-          maxRight = r.right;
+        if (inRowBand(r) && r.left < gearRect.left - 48) {
+          if (String(media.tagName || '').toUpperCase() === 'IMG' && r.right > avatarRight) {
+            avatarRight = r.right;
+          }
+          if (r.right > maxRight) {
+            maxRight = r.right;
+          }
         }
       }
     }
@@ -3002,10 +3046,10 @@
         const node = walker.currentNode;
         if (!node.textContent || !node.textContent.trim()) continue;
         const parent = node.parentElement;
-        if (!parent || gear.contains?.(parent) || projectsSectionEl?.contains?.(parent) || badgeEl?.contains?.(parent)) continue;
+        if (!parent || gear.contains?.(parent) || projectsSectionEl?.contains?.(parent) || badgeEl?.contains?.(parent) || isHiddenEl(parent)) continue;
         range.selectNodeContents(node);
         const r = range.getBoundingClientRect?.();
-        if (inRowBand(r) && r.right > maxRight) {
+        if (inRowBand(r) && r.left < gearRect.left - 48 && r.right > maxRight) {
           maxRight = r.right;
         }
       }
@@ -3018,17 +3062,21 @@
           child.contains?.(gear) ||
           gear.contains?.(child) ||
           projectsSectionEl?.contains?.(child) ||
-          badgeEl?.contains?.(child)
+          badgeEl?.contains?.(child) ||
+          isHiddenEl(child)
         ) {
           continue;
         }
         const r = child.getBoundingClientRect?.();
-        if (inRowBand(r) && r.right > maxRight) {
+        if (inRowBand(r) && r.left < gearRect.left - 48 && r.right > maxRight) {
           maxRight = r.right;
         }
       }
     }
 
+    if (maxRight > gearRect.left - 88 && avatarRight > 0 && avatarRight < gearRect.left - 110) {
+      maxRight = Math.min(maxRight, avatarRight + 56);
+    }
     return maxRight;
   }
 
@@ -9442,8 +9490,13 @@
       }
     }, POLL_INTERVAL_MS);
     const quickMentionGuardId = setInterval(() => {
-      if (!cleanedUp && !document.hidden && isQuickMentionEnabled() && (!quickMentionBtnEl || !quickMentionBtnEl.isConnected)) {
-        syncQuickMentionButton();
+      if (!cleanedUp && !document.hidden) {
+        if (isQuickMentionEnabled() && (!quickMentionBtnEl || !quickMentionBtnEl.isConnected)) {
+          syncQuickMentionButton();
+        }
+        if (!badgeEl || !badgeEl.isConnected || badgeEl.getAttribute('data-hidden') === 'true') {
+          mountQuotaWidget();
+        }
       }
     }, 1200);
     const onFocusInQuickMention = () => {
