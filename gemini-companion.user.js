@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.13
+// @version      2.2.14
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -7176,10 +7176,56 @@
     return null;
   }
 
-  const NATIVE_SIDEBAR_LINK_SELECTOR =
-    'aside[data-test-id="side-nav"] a[href*="/app/"], sidenav-island-host a[href*="/app/"], bard-sidenav a[href*="/app/"], side-navigation-v2 a[href*="/app/"], conversations-list a[href*="/app/"], nav a[href*="/app/"]';
+  const NATIVE_SIDEBAR_LINK_SELECTOR = [
+    'aside[data-test-id="side-nav"] a[href*="/app/"]',
+    'aside[data-test-id="side-nav"] [data-conversation-id]',
+    'aside[data-test-id="side-nav"] [data-test-id="conversation"]',
+    'aside[data-test-id="side-nav"] [data-testid="conversation"]',
+    'sidenav-island-host a[href*="/app/"]',
+    'sidenav-island-host [data-conversation-id]',
+    'sidenav-island-host [data-test-id="conversation"]',
+    'sidenav-island-host [data-testid="conversation"]',
+    'bard-sidenav a[href*="/app/"]',
+    'bard-sidenav [data-conversation-id]',
+    'bard-sidenav [data-test-id="conversation"]',
+    'side-navigation-v2 a[href*="/app/"]',
+    'side-navigation-v2 [data-conversation-id]',
+    'side-navigation-v2 [data-test-id="conversation"]',
+    'conversations-list a[href*="/app/"]',
+    'conversations-list [data-conversation-id]',
+    'conversations-list [data-test-id="conversation"]',
+    'aside a[href*="/app/"]',
+    'aside [data-conversation-id]',
+    'nav a[href*="/app/"]',
+    'nav [data-conversation-id]',
+  ].join(', ');
 
   let lastTitleSyncAt = 0;
+  const cachedSidebarOrderByAccount = new Map();
+
+  function extractConvIdFromSidebarElement(el) {
+    if (!el) return '';
+    const direct = normalizeConversationId(
+      el.getAttribute?.('href') || el.getAttribute?.('data-conversation-id') || ''
+    );
+    if (direct) return direct;
+    const nestedLink = el.querySelector?.('a[href*="/app/"]');
+    if (nestedLink) {
+      const fromNestedLink = normalizeConversationId(nestedLink.getAttribute?.('href') || '');
+      if (fromNestedLink) return fromNestedLink;
+    }
+    const nestedAttr = el.querySelector?.('[data-conversation-id]');
+    if (nestedAttr) {
+      const fromNestedAttr = normalizeConversationId(nestedAttr.getAttribute?.('data-conversation-id') || '');
+      if (fromNestedAttr) return fromNestedAttr;
+    }
+    const jslog = el.getAttribute?.('jslog') || '';
+    if (jslog) {
+      const m = jslog.match(/["'\[]c_([0-9a-fA-F]{10,32})["'\],]/);
+      if (m) return normalizeConversationId(m[1]);
+    }
+    return '';
+  }
 
   function buildNativeSidebarConvMap() {
     const map = new Map();
@@ -7194,9 +7240,7 @@
       }
       if (link.getAttribute?.('data-gxu-proj-dot')) link.removeAttribute?.('data-gxu-proj-dot');
       if (link.getAttribute?.('data-gxu-dot-host')) link.removeAttribute?.('data-gxu-dot-host');
-      const convId = normalizeConversationId(
-        link.getAttribute?.('href') || link.getAttribute?.('data-conversation-id') || ''
-      );
+      const convId = extractConvIdFromSidebarElement(link);
       if (convId && !map.has(convId)) {
         map.set(convId, link);
       }
@@ -7345,9 +7389,27 @@
 
     const sidebarMap = convMap instanceof Map ? convMap : buildNativeSidebarConvMap();
     const sidebarOrderMap = new Map();
+    const orderAcctKey = projectStateAccount || getProjectAccountKey();
+    const prevCachedOrder = cachedSidebarOrderByAccount.get(orderAcctKey);
     let sidebarOrderIdx = 0;
     for (const cid of sidebarMap.keys()) {
       sidebarOrderMap.set(cid, sidebarOrderIdx++);
+    }
+    if (prevCachedOrder instanceof Map) {
+      const liveCount = sidebarOrderIdx;
+      for (const [cid, prevRank] of prevCachedOrder.entries()) {
+        if (!sidebarOrderMap.has(cid)) {
+          sidebarOrderMap.set(cid, liveCount + 1 + prevRank);
+        }
+      }
+    }
+    if (sidebarOrderMap.size > 0) {
+      const compactCache = new Map();
+      let r = 0;
+      for (const [cid] of Array.from(sidebarOrderMap.entries()).sort((a, b) => a[1] - b[1]).slice(0, 500)) {
+        compactCache.set(cid, r++);
+      }
+      cachedSidebarOrderByAccount.set(orderAcctKey, compactCache);
     }
     const runningConvIds = new Set();
     for (const proj of state.projects) {
@@ -8171,9 +8233,7 @@
       }
       if (link.getAttribute?.('data-gxu-proj-dot')) link.removeAttribute?.('data-gxu-proj-dot');
       if (link.getAttribute?.('data-gxu-dot-host')) link.removeAttribute?.('data-gxu-dot-host');
-      const convId = normalizeConversationId(
-        link.getAttribute?.('href') || link.getAttribute?.('data-conversation-id') || ''
-      );
+      const convId = extractConvIdFromSidebarElement(link);
       const proj = convId ? projByConvId.get(convId) || null : null;
       const existing = link.querySelector?.('.gxu-all-proj-icon') || null;
       if (!proj) {

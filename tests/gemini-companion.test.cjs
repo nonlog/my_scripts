@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.13 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.14 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.13/);
-  assert.match(metaSource, /@version\s+2\.2\.13/);
+  assert.match(scriptSource, /@version\s+2\.2\.14/);
+  assert.match(metaSource, /@version\s+2\.2\.14/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -2910,4 +2910,53 @@ test('v2.2.13 mergeProjectStates and importProjectsJson deduplicate chats across
   const stAfter = env.hookApi.loadProjectState();
   const totalOccurrences = stAfter.projects.reduce((acc, p) => acc + p.items.filter((i) => i.convId === 'chat_imp').length, 0);
   assert.equal(totalOccurrences, 1);
+});
+
+test('v2.2.14 extracts recency order from data-conversation-id & jslog sidebar rows and retains order across virtualized slices', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/0/app/herdr1234567890' });
+  const aside = env.document.createElement('aside');
+  aside.setAttribute('data-test-id', 'side-nav');
+  const scrollWrap = env.document.createElement('div');
+  const newChatLink = env.document.createElement('a');
+  newChatLink.setAttribute('href', '/app');
+  newChatLink.textContent = 'New chat';
+  const chatsSec = env.document.createElement('section');
+
+  // Row 1: React/Carbon button with data-conversation-id (no <a href>)
+  const row1 = env.document.createElement('div');
+  row1.setAttribute('data-conversation-id', 'c_herdr1234567890');
+  row1.textContent = 'Herdr-app 界面个性化定制';
+  // Row 2: Angular conversation div with jslog only
+  const row2 = env.document.createElement('div');
+  row2.setAttribute('data-test-id', 'conversation');
+  row2.setAttribute('jslog', '186014;track:generic_click;BardVeMetadataKey:[["c_aabbccddeeff0011"]]');
+  row2.textContent = 'Tern 与 Tagents 界面优化';
+  chatsSec.appendChild(row1);
+  chatsSec.appendChild(row2);
+  scrollWrap.appendChild(newChatLink);
+  scrollWrap.appendChild(chatsSec);
+  aside.appendChild(scrollWrap);
+  env.document.body.appendChild(aside);
+
+  const proj = env.hookApi.createProject('Terminal & CLI', '#1a73e8', 'terminal');
+  // Assign older chat AFTER newer chat so addedAt alone would invert order
+  env.hookApi.assignConversationToProject(proj.id, { convId: 'herdr1234567890', title: 'Herdr-app 界面个性化定制', addedAt: 1000 });
+  env.hookApi.assignConversationToProject(proj.id, { convId: 'aabbccddeeff0011', title: 'Tern 与 Tagents 界面优化', addedAt: 5000 });
+
+  env.hookApi.mountProjectsSection();
+  const rows = env.document.querySelectorAll('#gxu-projects-section .gxu-proj-chat-row');
+  assert.deepEqual(
+    rows.map((r) => r.getAttribute('data-conv-id')),
+    ['herdr1234567890', 'aabbccddeeff0011']
+  );
+
+  // Even if row1 scrolls out of a virtualized All DOM, cached recency keeps it above unindexed items
+  row1.remove();
+  env.hookApi.assignConversationToProject(proj.id, { convId: 'never_seen_chat', title: 'Never Seen', addedAt: 9999 });
+  env.hookApi.mountProjectsSection();
+  const rowsAfter = env.document.querySelectorAll('#gxu-projects-section .gxu-proj-chat-row');
+  assert.deepEqual(
+    rowsAfter.map((r) => r.getAttribute('data-conv-id')),
+    ['aabbccddeeff0011', 'herdr1234567890', 'never_seen_chat']
+  );
 });
