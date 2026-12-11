@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.12 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.13 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.12/);
-  assert.match(metaSource, /@version\s+2\.2\.12/);
+  assert.match(scriptSource, /@version\s+2\.2\.13/);
+  assert.match(metaSource, /@version\s+2\.2\.13/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -2852,4 +2852,62 @@ test('renderProjectsSection sorts chats by Gemini All recency order with addedAt
     'conv_unindexed_newer',
     'conv_unindexed_older',
   ]);
+});
+
+test('v2.2.13 builds per-email WebDAV URLs matching Android v0.10.21 and isolates storage by email', () => {
+  const storage = new Map();
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/0/app', storage });
+  assert.equal(
+    env.hookApi.buildWebDavFileUrl({ url: 'https://webdav.example.com/dav/', path: 'gemini-projects.json' }, 'Alice@Gmail.com'),
+    'https://webdav.example.com/dav/gemini-projects.alice_gmail.com.json'
+  );
+  assert.equal(
+    env.hookApi.buildWebDavFileUrl({ url: 'https://webdav.example.com/dav', path: 'gemini-projects.json' }, 'bob+alt@gmail.com'),
+    'https://webdav.example.com/dav/gemini-projects.bob_alt_gmail.com.json'
+  );
+  assert.equal(env.hookApi.getProjectAccountKey('Alice@Gmail.com'), 'acct_alice@gmail.com');
+  assert.notEqual(env.hookApi.getProjectAccountKey('alice@gmail.com'), env.hookApi.getProjectAccountKey('bob@gmail.com'));
+});
+
+test('v2.2.13 mergeProjectStates and importProjectsJson deduplicate chats across folders and respect removedChats tombstones', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/0/app' });
+  const localState = {
+    version: 1,
+    updatedAt: 2000,
+    deletedProjects: {},
+    removedChats: {},
+    projects: [
+      { id: 'p_alpha', name: 'Alpha', color: '#1a73e8', icon: 'folder', updatedAt: 1000, items: [{ convId: 'c1', title: 'Chat 1', addedAt: 1000 }] },
+      { id: 'p_beta', name: 'Beta', color: '#1a73e8', icon: 'folder', updatedAt: 1000, items: [] },
+    ],
+  };
+  const remoteState = {
+    version: 1,
+    updatedAt: 3000,
+    deletedProjects: {},
+    removedChats: {},
+    projects: [
+      { id: 'p_alpha', name: 'Alpha', color: '#1a73e8', icon: 'folder', updatedAt: 1000, items: [] },
+      { id: 'p_beta', name: 'Beta', color: '#1a73e8', icon: 'folder', updatedAt: 3000, items: [{ convId: 'c1', title: 'Chat 1', addedAt: 3000 }] },
+    ],
+  };
+  const merged = env.hookApi.mergeProjectStates(localState, remoteState);
+  const alphaIds = Array.from(merged.projects.find((p) => p.name === 'Alpha').items, (i) => i.convId);
+  const betaIds = Array.from(merged.projects.find((p) => p.name === 'Beta').items, (i) => i.convId);
+  assert.deepEqual(alphaIds, []);
+  assert.deepEqual(betaIds, ['c1']);
+
+  const pA = env.hookApi.createProject('Alpha');
+  const pB = env.hookApi.createProject('Beta');
+  env.hookApi.assignConversationToProject(pA.id, { convId: 'chat_imp', title: 'Imported' });
+  const backup = env.hookApi.exportProjectsJson();
+  env.hookApi.removeConversationFromProjects('chat_imp');
+  assert.equal(env.hookApi.importProjectsJson(backup), true);
+  assert.equal(env.hookApi.findProjectByConversation('chat_imp'), null);
+
+  env.hookApi.assignConversationToProject(pB.id, { convId: 'chat_imp', title: 'Moved to Beta' });
+  assert.equal(env.hookApi.importProjectsJson(backup), true);
+  const stAfter = env.hookApi.loadProjectState();
+  const totalOccurrences = stAfter.projects.reduce((acc, p) => acc + p.items.filter((i) => i.convId === 'chat_imp').length, 0);
+  assert.equal(totalOccurrences, 1);
 });

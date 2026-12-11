@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.12
+// @version      2.2.13
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -289,6 +289,45 @@
 
   function getAccountPrefix(accountIndex) {
     return accountIndex && accountIndex !== '0' ? `/u/${accountIndex}` : '';
+  }
+
+  function getAccountEmail() {
+    try {
+      const wiz = (typeof unsafeWindow !== 'undefined' && unsafeWindow?.WIZ_global_data) || window.WIZ_global_data;
+      const wizEmail = typeof wiz?.oPEP7c === 'string' ? wiz.oPEP7c.trim().toLowerCase() : '';
+      if (wizEmail && wizEmail.includes('@')) return wizEmail;
+    } catch {
+      // Ignore WIZ inspection errors
+    }
+    try {
+      const acctEl = document.querySelector?.(
+        'a[aria-label*="Google Account"], button[aria-label*="Google Account"], a[aria-label*="Google 账号"], button[aria-label*="Google 账号"], a[aria-label*="Google 帳戶"], button[aria-label*="Google 帳戶"]'
+      );
+      const label = acctEl?.getAttribute?.('aria-label') || '';
+      const match = label.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+      if (match) return match[0].trim().toLowerCase();
+    } catch {
+      // Ignore DOM inspection errors
+    }
+    return '';
+  }
+
+  function sanitizeEmailSlug(accountKey) {
+    const clean = String(accountKey || '').trim().toLowerCase();
+    if (!clean) return '';
+    return clean.replace(/[^a-z0-9._-]/g, '_');
+  }
+
+  function getProjectAccountKey(accountOverride) {
+    if (accountOverride !== undefined && accountOverride !== null && String(accountOverride).trim()) {
+      const raw = String(accountOverride).trim();
+      if (raw.startsWith('acct_')) return raw.toLowerCase();
+      if (raw.includes('@')) return `acct_${raw.toLowerCase()}`;
+      return raw;
+    }
+    const email = getAccountEmail();
+    if (email) return `acct_${email}`;
+    return getAccountIndex();
   }
 
   function resolveWizRpcPrefix(accountIndex) {
@@ -4953,6 +4992,7 @@
   let projectModalBackdropEl = null;
   let projectStateAccount = null;
   let projectState = null;
+  let projectStateMutationSeq = 0;
   let lastSidebarMenuConv = null;
   let lastProjectsRenderSig = '';
 
@@ -5019,7 +5059,7 @@
         const key = normalizeConversationId(k);
         const ts = Number(v);
         if (key && Number.isFinite(ts) && ts > 0) {
-          base.removedChats[key] = ts;
+          base.removedChats[key] = Math.max(base.removedChats[key] || 0, ts);
         }
       }
     }
@@ -5066,6 +5106,29 @@
     return base;
   }
 
+  function deduplicateChatsAcrossProjects(projects) {
+    const winnerByConv = new Map();
+    for (let pi = 0; pi < projects.length; pi++) {
+      const p = projects[pi];
+      const pUpd = Number(p.updatedAt) || 0;
+      for (const it of p.items || []) {
+        const addedAt = Number(it.addedAt) || 0;
+        const prev = winnerByConv.get(it.convId);
+        if (
+          !prev ||
+          addedAt > prev.addedAt ||
+          (addedAt === prev.addedAt && pUpd > prev.projUpdatedAt)
+        ) {
+          winnerByConv.set(it.convId, { projIdx: pi, addedAt, projUpdatedAt: pUpd });
+        }
+      }
+    }
+    return projects.map((p, pi) => ({
+      ...p,
+      items: (p.items || []).filter((it) => winnerByConv.get(it.convId)?.projIdx === pi),
+    }));
+  }
+
   function mergeProjectStates(localState, remoteState) {
     const local = sanitizeProjectState(localState);
     if (!remoteState) return local;
@@ -5104,8 +5167,13 @@
       if (existing) {
         for (const it of inc.items) {
           if (isChatRemoved(it)) continue;
-          if (!existing.items.some((x) => x.convId === it.convId)) {
+          const existingItem = existing.items.find((x) => x.convId === it.convId);
+          if (!existingItem) {
             existing.items.push(it);
+          } else if ((Number(it.addedAt) || 0) > (Number(existingItem.addedAt) || 0)) {
+            existingItem.title = it.title || existingItem.title;
+            existingItem.href = it.href || existingItem.href;
+            existingItem.addedAt = it.addedAt;
           }
         }
         if ((inc.updatedAt || 0) > (existing.updatedAt || 0)) {
@@ -5120,19 +5188,31 @@
       }
     }
 
+    const dedupedProjects = deduplicateChatsAcrossProjects(mergedProjects);
+
     return {
       version: 1,
       sectionCollapsed: local.sectionCollapsed,
       updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0),
       deletedProjects: mergedDeleted,
       removedChats: mergedRemovedChats,
-      projects: mergedProjects,
+      projects: dedupedProjects,
     };
   }
 
-  function loadProjectState(accountIndex = getAccountIndex()) {
-    const acct = String(accountIndex || '0');
-    const raw = safeGetStorage(STORAGE_KEYS.projectsPrefix + acct);
+  function loadProjectState(accountOverride) {
+    const acct = getProjectAccountKey(accountOverride);
+    let raw = safeGetStorage(STORAGE_KEYS.projectsPrefix + acct);
+    if (!raw && acct.startsWith('acct_')) {
+      const legacyIdx = getAccountIndex();
+      const migratedMarkerKey = `${STORAGE_KEYS.projectsPrefix}migrated_${legacyIdx}`;
+      const legacyRaw = safeGetStorage(STORAGE_KEYS.projectsPrefix + legacyIdx);
+      if (legacyRaw && !safeGetStorage(migratedMarkerKey)) {
+        raw = legacyRaw;
+        safeSetStorage(STORAGE_KEYS.projectsPrefix + acct, legacyRaw);
+        safeSetStorage(migratedMarkerKey, acct);
+      }
+    }
     let parsed = null;
     if (raw) {
       try {
@@ -5147,7 +5227,7 @@
   }
 
   function ensureProjectStateLoaded() {
-    const acct = getAccountIndex();
+    const acct = getProjectAccountKey();
     if (!projectState || projectStateAccount !== acct) {
       loadProjectState(acct);
     }
@@ -5190,11 +5270,17 @@
     safeSetStorage(STORAGE_KEYS.webdav, JSON.stringify(cfg));
   }
 
-  function buildWebDavFileUrl(cfg) {
+  function buildWebDavFileUrl(cfg, accountEmail = getAccountEmail()) {
     const base = String(cfg?.url || '').trim().replace(/\/+$/, '');
-    const path = String(cfg?.path || 'gemini-projects.json').trim().replace(/^\/+/, '');
+    const rawPath = String(cfg?.path || 'gemini-projects.json').trim().replace(/^\/+/, '') || 'gemini-projects.json';
     if (!base) return '';
-    return `${base}/${path}`;
+    const slug = sanitizeEmailSlug(accountEmail);
+    if (!slug) return `${base}/${rawPath}`;
+    const dotIdx = rawPath.lastIndexOf('.');
+    const finalPath = dotIdx > 0
+      ? `${rawPath.slice(0, dotIdx)}.${slug}${rawPath.slice(dotIdx)}`
+      : `${rawPath}.${slug}`;
+    return `${base}/${finalPath}`;
   }
 
   function webdavRequest(method, url, headers = {}, data = null) {
@@ -5259,7 +5345,9 @@
         return { ok: false, message: uiText(`GET failed (HTTP ${getRes.status})`, `读取失败（HTTP ${getRes.status}）`) };
       }
 
+      const syncAccountKey = getProjectAccountKey();
       const local = ensureProjectStateLoaded();
+      const seqBeforePut = projectStateMutationSeq;
       const merged = remoteState ? mergeProjectStates(local, remoteState) : local;
       projectState = merged;
 
@@ -5269,7 +5357,18 @@
         return { ok: false, message: uiText(`PUT failed (HTTP ${putRes.status})`, `写入失败（HTTP ${putRes.status}）`) };
       }
 
-      safeSetStorage(STORAGE_KEYS.projectsPrefix + projectStateAccount, payload);
+      if (projectStateAccount === syncAccountKey) {
+        if (projectStateMutationSeq !== seqBeforePut) {
+          // Concurrent local edit occurred while PUT was in flight: re-merge instead of overwriting with stale payload
+          const latestLocal = ensureProjectStateLoaded();
+          const reconciled = mergeProjectStates(latestLocal, merged);
+          projectState = reconciled;
+          safeSetStorage(STORAGE_KEYS.projectsPrefix + syncAccountKey, JSON.stringify(reconciled));
+          scheduleWebDavAutoSync(500);
+        } else {
+          safeSetStorage(STORAGE_KEYS.projectsPrefix + syncAccountKey, payload);
+        }
+      }
       cfg.lastSyncAt = Date.now();
       saveWebDavConfig(cfg);
       renderProjectsSection(true);
@@ -5284,6 +5383,7 @@
 
   function saveProjectState() {
     const state = ensureProjectStateLoaded();
+    projectStateMutationSeq += 1;
     safeSetStorage(STORAGE_KEYS.projectsPrefix + projectStateAccount, JSON.stringify(state));
     scheduleWebDavAutoSync(2500);
   }
@@ -5437,7 +5537,10 @@
   function exportProjectsJson() {
     const state = ensureProjectStateLoaded();
     const json = JSON.stringify(state, null, 2);
-    const filename = `gemini-projects-u${projectStateAccount || '0'}.json`;
+    const emailSlug = sanitizeEmailSlug(getAccountEmail());
+    const filename = emailSlug
+      ? `gemini-projects.${emailSlug}.json`
+      : `gemini-projects-u${getAccountIndex() || '0'}.json`;
     if (typeof Blob === 'function' && typeof URL?.createObjectURL === 'function') {
       const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
@@ -5459,20 +5562,44 @@
     }
     const incoming = sanitizeProjectState(parsed);
     const state = ensureProjectStateLoaded();
+    const mergedRemovedChats = { ...(state.removedChats || {}) };
+    for (const [k, ts] of Object.entries(incoming.removedChats || {})) {
+      if (k && Number.isFinite(ts) && ts > 0) {
+        mergedRemovedChats[k] = Math.max(mergedRemovedChats[k] || 0, ts);
+      }
+    }
+    const isChatRemoved = (it) => {
+      const remAt = mergedRemovedChats[it.convId] || 0;
+      return remAt > 0 && remAt >= (Number(it.addedAt) || 0);
+    };
     const byName = new Map(state.projects.map((p) => [p.name.toLowerCase(), p]));
     for (const p of incoming.projects) {
+      const filteredItems = p.items.filter((it) => !isChatRemoved(it));
       const existing = byName.get(p.name.toLowerCase());
       if (existing) {
-        for (const it of p.items) {
-          if (!existing.items.some((x) => x.convId === it.convId)) {
+        for (const it of filteredItems) {
+          const existingItem = existing.items.find((x) => x.convId === it.convId);
+          if (!existingItem) {
             existing.items.push(it);
+          } else if ((Number(it.addedAt) || 0) > (Number(existingItem.addedAt) || 0)) {
+            existingItem.title = it.title || existingItem.title;
+            existingItem.href = it.href || existingItem.href;
+            existingItem.addedAt = it.addedAt;
           }
         }
       } else {
-        state.projects.push(p);
-        byName.set(p.name.toLowerCase(), p);
+        const addedProj = { ...p, items: filteredItems };
+        state.projects.push(addedProj);
+        byName.set(p.name.toLowerCase(), addedProj);
+      }
+      if (state.deletedProjects) {
+        delete state.deletedProjects[p.id];
+        delete state.deletedProjects[projectTombstoneNameKey(p.name)];
       }
     }
+    state.removedChats = mergedRemovedChats;
+    state.projects = deduplicateChatsAcrossProjects(state.projects);
+    state.updatedAt = Math.max(Number(state.updatedAt) || 0, Date.now());
     saveProjectState();
     renderProjectsSection(true);
     syncNativeConversationDots(true);
@@ -9665,8 +9792,9 @@
     window.addEventListener('popstate', scheduleUISync);
 
     window.addEventListener('storage', (e) => {
-      if (e?.key === STORAGE_KEYS.projectsPrefix + getAccountIndex()) {
-        loadProjectState(getAccountIndex());
+      const acctKey = getProjectAccountKey();
+      if (e?.key === STORAGE_KEYS.projectsPrefix + acctKey) {
+        loadProjectState(acctKey);
         renderProjectsSection(true);
         syncNativeConversationDots(true);
       }
@@ -9792,6 +9920,11 @@
       setLanguagePreference,
       getAccountIndex,
       getAccountPrefix,
+      getAccountEmail,
+      sanitizeEmailSlug,
+      getProjectAccountKey,
+      buildWebDavFileUrl,
+      syncProjectsWithWebDav,
       buildExecuteQueryUrl,
       parseGraphqlUsageResponse,
       extractBundleUrlFromHtml,
