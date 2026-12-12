@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.15
+// @version      2.2.16
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -1713,6 +1713,22 @@
         width: 14px;
         height: 14px;
         display: block;
+      }
+
+      :is(a, div, span, button):has(> .gxu-all-proj-icon) {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        white-space: nowrap !important;
+      }
+
+      :is(a, div, span, button):has(> .gxu-all-proj-icon) > span:not(.gxu-all-proj-icon),
+      :is(a, div, span, button):has(> .gxu-all-proj-icon) > div:not(.gxu-all-proj-icon) {
+        min-width: 0 !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
       }
 
       [aria-current="page"] .gxu-all-proj-icon,
@@ -9610,7 +9626,7 @@
     const nextAccount = getAccountIndex(lastHref);
     if (nextAccount !== prevAccount) {
       currentQuota = loadCachedQuota(nextAccount);
-      loadProjectState(nextAccount);
+      loadProjectState();
       renderQuotaUI();
       refreshQuota({ force: true });
     } else if (/^\/(?:u\/\d+\/)?usage(?:\/|$)/i.test(location.pathname || '')) {
@@ -9666,7 +9682,7 @@
 
     const acct = getAccountIndex();
     currentQuota = loadCachedQuota(acct);
-    loadProjectState(acct);
+    loadProjectState();
 
     mountQuotaWidget();
     mountProjectsSection();
