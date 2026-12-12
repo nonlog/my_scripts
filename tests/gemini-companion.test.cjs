@@ -490,12 +490,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.14 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.15 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.14/);
-  assert.match(metaSource, /@version\s+2\.2\.14/);
+  assert.match(scriptSource, /@version\s+2\.2\.15/);
+  assert.match(metaSource, /@version\s+2\.2\.15/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
   assert.doesNotMatch(scriptSource, /makeLumiGlyph|gxu-lumi-sym/);
   assert.doesNotMatch(scriptSource, /data-gxu-proj-dot="true"\]::after/);
@@ -2959,4 +2959,28 @@ test('v2.2.14 extracts recency order from data-conversation-id & jslog sidebar r
     rowsAfter.map((r) => r.getAttribute('data-conv-id')),
     ['aabbccddeeff0011', 'herdr1234567890', 'never_seen_chat']
   );
+});
+
+test('v2.2.15 injects .gxu-all-proj-icon inside inner <a href> rather than outer [data-test-id="conversation"] wrapper', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/0/app' });
+  const aside = env.document.createElement('aside');
+  aside.setAttribute('data-test-id', 'side-nav');
+  const outerRow = env.document.createElement('div');
+  outerRow.setAttribute('data-test-id', 'conversation');
+  outerRow.setAttribute('data-conversation-id', 'c_wrap1234567890');
+  const innerLink = env.document.createElement('a');
+  innerLink.setAttribute('href', '/u/0/app/wrap1234567890');
+  innerLink.textContent = 'D盘文件夹图标个性化配置';
+  outerRow.appendChild(innerLink);
+  aside.appendChild(outerRow);
+  env.document.body.appendChild(aside);
+
+  const proj = env.hookApi.createProject('Windows', '#1a73e8', 'windows');
+  env.hookApi.assignConversationToProject(proj.id, { convId: 'wrap1234567890', title: 'D盘文件夹图标个性化配置' });
+  env.hookApi.syncNativeConversationDots(true);
+
+  const iconsOnOuter = outerRow.children.filter((c) => c.className === 'gxu-all-proj-icon');
+  const iconsInLink = innerLink.children.filter((c) => c.className === 'gxu-all-proj-icon');
+  assert.equal(iconsOnOuter.length, 0, 'icon must not be injected as sibling before <a> on outer row wrapper');
+  assert.equal(iconsInLink.length, 1, 'icon must be injected inside the inner <a> link');
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.14
+// @version      2.2.15
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -7230,20 +7230,24 @@
   function buildNativeSidebarConvMap() {
     const map = new Map();
     const links = document.querySelectorAll?.(NATIVE_SIDEBAR_LINK_SELECTOR) || [];
-    for (const link of links) {
+    for (const el of links) {
       if (
-        projectsSectionEl?.contains?.(link) ||
-        link.closest?.('#gxu-projects-section') ||
-        link.classList?.contains?.('gxu-proj-chat-link')
+        projectsSectionEl?.contains?.(el) ||
+        el.closest?.('#gxu-projects-section') ||
+        el.classList?.contains?.('gxu-proj-chat-link')
       ) {
         continue;
       }
-      if (link.getAttribute?.('data-gxu-proj-dot')) link.removeAttribute?.('data-gxu-proj-dot');
-      if (link.getAttribute?.('data-gxu-dot-host')) link.removeAttribute?.('data-gxu-dot-host');
-      const convId = extractConvIdFromSidebarElement(link);
-      if (convId && !map.has(convId)) {
-        map.set(convId, link);
-      }
+      if (el.getAttribute?.('data-gxu-proj-dot')) el.removeAttribute?.('data-gxu-proj-dot');
+      if (el.getAttribute?.('data-gxu-dot-host')) el.removeAttribute?.('data-gxu-dot-host');
+      const convId = extractConvIdFromSidebarElement(el);
+      if (!convId || map.has(convId)) continue;
+      // Always prefer the inner <a href="/app/..."> over an outer [data-test-id="conversation"] wrapper
+      // so injecting .gxu-all-proj-icon never inserts a sibling before a block-level <a> and wraps the title.
+      const canonical = el.matches?.('a[href*="/app/"]')
+        ? el
+        : el.querySelector?.('a[href*="/app/"]') || el;
+      map.set(convId, canonical);
     }
     return map;
   }
@@ -8222,8 +8226,11 @@
     const links =
       convMapOrFlag instanceof Map
         ? Array.from(convMapOrFlag.values())
-        : Array.from(document.querySelectorAll?.(NATIVE_SIDEBAR_LINK_SELECTOR) || []);
-    for (const link of links) {
+        : Array.from(buildNativeSidebarConvMap().values());
+    for (const rawLink of links) {
+      const link = rawLink.matches?.('a[href*="/app/"]')
+        ? rawLink
+        : rawLink.querySelector?.('a[href*="/app/"]') || rawLink;
       if (
         projectsSectionEl?.contains?.(link) ||
         link.closest?.('#gxu-projects-section') ||
@@ -8235,7 +8242,17 @@
       if (link.getAttribute?.('data-gxu-dot-host')) link.removeAttribute?.('data-gxu-dot-host');
       const convId = extractConvIdFromSidebarElement(link);
       const proj = convId ? projByConvId.get(convId) || null : null;
-      const existing = link.querySelector?.('.gxu-all-proj-icon') || null;
+      const titleHost =
+        link.querySelector?.('[data-test-id="conversation-title"], [data-testid="conversation-title"], .conversation-title') ||
+        link;
+      // Clean up any stray icon placed on an outer wrapper outside titleHost
+      const outerRow = link.closest?.('[data-test-id="conversation"], [data-testid="conversation"]');
+      if (outerRow && outerRow !== titleHost) {
+        for (const stray of Array.from(outerRow.querySelectorAll?.('.gxu-all-proj-icon') || [])) {
+          if (stray.parentElement !== titleHost) stray.remove?.();
+        }
+      }
+      const existing = titleHost.querySelector?.('.gxu-all-proj-icon') || null;
       if (!proj) {
         if (existing) existing.remove?.();
         continue;
@@ -8261,9 +8278,6 @@
         },
         [makeProjectIconSvg(iconKey, 'currentColor', 14)]
       );
-      const titleHost =
-        link.querySelector?.('[data-test-id="conversation-title"], [data-testid="conversation-title"], .conversation-title') ||
-        link;
       if (titleHost.firstChild) {
         titleHost.insertBefore(badge, titleHost.firstChild);
       } else {
