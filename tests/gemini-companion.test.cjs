@@ -463,6 +463,7 @@ function createMiniDOM({
       overflowY: el?._overflowY ?? (el?.id === 'chat-history' ? 'auto' : 'visible'),
       backgroundColor: theme === 'dark-theme' ? 'rgb(19, 19, 20)' : 'rgb(255, 255, 255)',
     }),
+    AbortController,
     MutationObserver: FakeMutationObserver,
     Event: class Event { constructor(type) { this.type = type; } },
     WheelEvent: class WheelEvent { constructor(type, options) { this.type = type; Object.assign(this, options); } },
@@ -490,12 +491,12 @@ function createMiniDOM({
   return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.17 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.18 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.17/);
-  assert.match(metaSource, /@version\s+2\.2\.17/);
+  assert.match(scriptSource, /@version\s+2\.2\.18/);
+  assert.match(metaSource, /@version\s+2\.2\.18/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
   assert.doesNotMatch(scriptSource, /loadCachedQuota\([^)]*\);\s*loadProjectState\([^)]+\)/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
@@ -522,25 +523,22 @@ test('switches mounted script UI independently of Gemini language and persists t
   const select = env.document.getElementById('gxu-language-select');
   const title = env.document.querySelector('.gxu-pop-title');
   const exportButton = env.document.getElementById('gxu-export-btn');
-  assert.equal(select.value, 'auto');
+  assert.equal(select.textContent, 'Auto');
   assert.equal(title.textContent, 'Usage limits');
 
-  select.value = 'zh';
-  select.dispatch('change');
+  env.hookApi.setLanguagePreference('zh');
   assert.equal(env.document.documentElement.getAttribute('lang'), 'en');
   assert.equal(title.textContent, '用量上限');
   assert.equal(exportButton.getAttribute('title'), '将对话导出为 Markdown');
-  assert.equal(select.getAttribute('aria-label'), '脚本语言');
+  assert.equal(select.getAttribute('aria-label'), '语言 · 中文');
   const reloaded = createMiniDOM({ href: env.location.href, storage: env.storage });
-  assert.equal(reloaded.document.getElementById('gxu-language-select').value, 'zh');
+  assert.equal(reloaded.document.getElementById('gxu-language-select').textContent, '中文');
   assert.equal(reloaded.document.querySelector('.gxu-pop-title').textContent, '用量上限');
 
   env.document.documentElement.setAttribute('lang', 'zh-CN');
-  select.value = 'en';
-  select.dispatch('change');
+  env.hookApi.setLanguagePreference('en');
   assert.equal(title.textContent, 'Usage limits');
-  select.value = 'auto';
-  select.dispatch('change');
+  env.hookApi.setLanguagePreference('auto');
   assert.equal(title.textContent, '用量上限');
 });
 
@@ -2185,7 +2183,9 @@ test('v2.1.0 mounts quick @ connector button, inserts native chips with dedup, a
   const menu = env.document.getElementById('gxu-quick-mention-menu');
   assert.ok(menu);
   assert.equal(menu.getAttribute('data-open'), 'true');
-  assert.equal(menu.querySelectorAll('.gxu-fm-item').length, 4, '3 presets + Customize presets item');
+  assert.equal(menu.querySelectorAll('.gxu-fm-item[data-preset-id]').length, 3, '3 connector presets');
+  assert.equal(menu.querySelectorAll('.gxu-fm-item[aria-keyshortcuts]').length, 1, '1 default quick prompt preset');
+  assert.equal(menu.querySelectorAll('.gxu-fm-item').length, 6, '3 connector presets + Customize presets + 1 quick prompt + Customize prompts');
 
   // Dual preset inserts both chips cleanly
   const res1 = await env.hookApi.insertQuickMentionTools(['Executor', 'Gemini Dev']);
@@ -3055,4 +3055,49 @@ test('supports Chinese Angular gem-mode-menu Auto High with pre-mounted hidden s
   assert.equal(modeBtn.textContent, 'Neon高');
   assert.equal(gemMenu._rect.width, 0, 'leaves gem-mode-menu closed without re-opening');
   assert.equal(env.hookApi.ensureHighThinkingLevel(), false, 'recognizes compact Neon高 label as already high');
+});
+
+test('v2.2.18 pill language switcher, safe native Chinese UI translation, and quick prompt presets', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/app' });
+
+  // Pill language button + listbox menu
+  const langBtn = env.document.getElementById('gxu-language-select');
+  const langMenu = env.document.getElementById('gxu-language-menu');
+  assert.ok(langBtn && langBtn.className.includes('gxu-pop-toggle'), 'language button uses pill toggle class');
+  assert.equal(langMenu?.getAttribute('role'), 'listbox', 'language menu uses listbox role to avoid shadowing native menus');
+
+  // Native Chinese UI translation + user-content protection
+  const navBtn = env.document.createElement('button');
+  navBtn.setAttribute('aria-label', 'New chat');
+  const navText = { nodeType: 3, nodeValue: 'New chat', parentElement: navBtn, isConnected: true };
+  navBtn.appendChild(navText);
+  const userTurn = env.document.createElement('user-query');
+  userTurn.setAttribute('aria-label', 'New chat');
+  const userText = { nodeType: 3, nodeValue: 'New chat', parentElement: userTurn, isConnected: true };
+  userTurn.appendChild(userText);
+  env.document.body.appendChild(navBtn);
+  env.document.body.appendChild(userTurn);
+
+  env.hookApi.setLanguagePreference('zh');
+  env.hookApi.translateNativeRoot(env.document.body);
+  assert.equal(navText.nodeValue, '新建对话', 'translates native UI text nodes to Chinese');
+  assert.equal(navBtn.getAttribute('aria-label'), '新建对话', 'translates native UI aria-label to Chinese');
+  assert.equal(userText.nodeValue, 'New chat', 'never translates protected user messages');
+  assert.equal(userTurn.getAttribute('aria-label'), 'New chat', 'never translates protected user aria-label');
+
+  env.hookApi.setLanguagePreference('en');
+  env.hookApi.translateNativeRoot(env.document.body);
+  assert.equal(navText.nodeValue, 'New chat', 'restores original native UI text when switching back to English');
+  assert.equal(navBtn.getAttribute('aria-label'), 'New chat', 'restores original native UI aria-label');
+
+  // Quick prompt presets parsing + persistence
+  const defaults = env.hookApi.loadQuickPromptPresets();
+  assert.ok(defaults.length >= 1 && defaults[0].text.length > 0, 'ships default quick prompt preset');
+  const parsed = env.hookApi.parseQuickPromptPresetsText('Strict | Verify every step.\nShort standalone prompt');
+  env.storage.set('gxu_ut_quick_prompt_presets_v1', JSON.stringify(parsed));
+  const saved = env.hookApi.loadQuickPromptPresets();
+  assert.equal(saved.length, 2);
+  assert.equal(saved[0].label, 'Strict');
+  assert.equal(saved[0].text, 'Verify every step.');
+  assert.equal(saved[1].text, 'Short standalone prompt');
 });
