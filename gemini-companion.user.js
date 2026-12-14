@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.18
+// @version      2.2.19
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -111,6 +111,7 @@
     compactTopNav: 'gxu_ut_compact_top_nav_v1', // '1' | '0'
     quickMentionEnabled: 'gxu_ut_quick_mention_enabled_v1', // '1' | '0'
     quickMentionPresets: 'gxu_ut_quick_mention_presets_v1',
+    quickPromptPresets: 'gxu_ut_quick_prompt_presets_v1',
     webdav: 'gxu_ut_webdav_cfg_v1',
     cachePrefix: 'gxu_ut_quota_cache_v1_',
     bookmarksPrefix: 'gxu_ut_bookmarks_v1_',
@@ -261,6 +262,8 @@
       }
     }
     if (uiRefs.languageSelect) uiRefs.languageSelect.value = getLanguagePreference();
+    queueNativeTranslation(document.body);
+    flushNativeTranslations();
     if (uiRefs.autoHighBtn) uiRefs.autoHighBtn.textContent = isAutoHighEnabled()
       ? uiText('Auto High: ON', '自动高思考：开') : uiText('Auto High: OFF', '自动高思考：关');
     renderQuotaUI();
@@ -272,6 +275,259 @@
     syncMenuExportItem();
     syncMenuProjectItem();
     syncQuickMentionButton();
+  }
+
+  // Native labels retain their exact source values, including whitespace. Script UI
+  // continues to use localizedNodes above and is excluded from this observer.
+  const NATIVE_UI_ZH = new Map(Object.entries({
+    'New chat': '新建对话', 'Images': '图片', 'Scheduled': '定时任务',
+    'Connectors': '连接器', 'More': '更多', 'Notebooks': '笔记本',
+    'New notebook': '新建笔记本', 'Projects': '项目', 'New project': '新建项目',
+    'All': '全部', 'Recent': '最近', 'Pinned': '已置顶', 'Show more': '展开更多',
+    'Show less': '收起', 'Search': '搜索', 'Temporary chat': '临时对话',
+    'Activity': '活动记录', 'Settings': '设置', 'Help': '帮助', 'Gems': 'Gems 智能体',
+    'Account': '账号', 'Usage limits': '用量限制', 'Manage subscription': '管理订阅',
+    'Preferences': '偏好设置', 'Personal Intelligence': '个人智能', 'Avatar': '头像',
+    'Theme': '主题', 'Dark': '深色', 'Light': '浅色', 'System': '跟随系统',
+    'Task settings': '任务设置', 'Browser': '浏览器', 'Channels': '频道',
+    'Cart and orders': '购物车与订单', 'Media watermark': '媒体水印',
+    'Developer Mode': '开发者模式', 'Keyboard shortcuts': '键盘快捷键',
+    'Data & privacy': '数据与隐私', 'Gemini Apps Activity': 'Gemini 应用活动记录',
+    'Connected apps': '已关联的应用', 'Extensions': '扩展程序', 'Public links': '公开链接',
+    'Sign out': '退出登录', 'Send feedback': '发送反馈', 'Privacy': '隐私',
+    'Terms': '条款', 'Manage your Google Account': '管理你的 Google 账号',
+    'From your IP address': '根据你的 IP 地址',
+    'Based on your places (Home)': '根据你的地点（家）', 'Update location': '更新位置',
+    'Location': '位置', 'Get app': '获取应用', 'Where should we start?': '我们从哪里开始？',
+    'Ask Gemini': '向 Gemini 提问', 'Enter a prompt here': '在此输入提示词',
+    'Chat': '对话', 'Task': '任务', 'Tools': '工具', 'Fast': '快速', 'Thinking': '思考',
+    'Pro': '专业', 'High': '高', 'Medium': '中', 'Low': '低',
+    'Deep Research': '深度研究', 'Canvas': '画布', 'Create image': '生成图片',
+    'Add files': '添加文件', 'Upload files': '上传文件', 'Add from Drive': '从云端硬盘添加',
+    'Send': '发送', 'Stop': '停止', 'Copy': '复制', 'Edit': '编辑',
+    'Share & export': '分享与导出', 'Good response': '回答不错', 'Bad response': '回答欠佳',
+    'Regenerate': '重新生成', 'Listen': '朗读',
+    'Settings & help': '设置与帮助', 'Help & feedback': '帮助与反馈',
+    'Search chats': '搜索对话', 'Search for chats': '搜索对话', 'Your chats': '你的对话',
+    'Chats': '对话', 'New Gem': '新建 Gem', 'Explore Gems': '探索 Gems',
+    'Saved info': '已保存的信息', 'Personal context': '个人背景信息',
+    'Appearance': '外观', 'Use system theme': '使用系统主题',
+    'Select theme': '选择主题', 'Open menu': '打开菜单', 'Close menu': '关闭菜单',
+    'Expand menu': '展开菜单', 'Collapse menu': '收起菜单', 'Main menu': '主菜单',
+    'Google Account': 'Google 账号', 'Upgrade': '升级', 'Try Gemini Advanced': '试用 Gemini Advanced',
+    'Manage apps': '管理应用', 'Notifications': '通知', 'Language': '语言',
+    'General': '常规', 'Cancel': '取消', 'Save': '保存', 'Done': '完成',
+    'Close': '关闭', 'Back': '返回', 'Next': '下一步', 'Learn more': '了解更多',
+    'Copy response': '复制回答', 'Edit prompt': '编辑提示词', 'Retry': '重试',
+    'Stop response': '停止回答', 'Stop generating': '停止生成',
+    'Read aloud': '朗读', 'Show thinking': '显示思考过程', 'Hide thinking': '隐藏思考过程',
+    'View other drafts': '查看其他草稿', 'Export to Docs': '导出到文档',
+    'Draft in Gmail': '在 Gmail 中创建草稿', 'Create public link': '创建公开链接',
+    'Upload from computer': '从电脑上传', 'Take a photo': '拍照',
+    'Use microphone': '使用麦克风', 'Start voice input': '开始语音输入',
+    'Create images': '生成图片', 'Create videos': '生成视频', 'Guided Learning': '引导式学习',
+    'Add photos & files': '添加照片和文件', 'Sources': '来源', 'Show drafts': '显示草稿',
+    'More uploads': '更多上传方式', 'Adapts to your needs': '根据需求自动调整',
+    'Everyday help': '日常辅助', 'Deeper analysis': '深度分析',
+    'Code & complex work': '编程与复杂任务', 'Thinking level': '思考强度',
+    'Library': '媒体库', 'Turn on temporary chat': '开启临时对话',
+    'Turn off temporary chat': '关闭临时对话', 'Daily brief': '每日简报',
+    'Close sidebar': '收起侧边栏', 'Open sidebar': '展开侧边栏',
+    'In progress': '进行中', 'Share conversation': '分享对话',
+    'Pin': '置顶', 'Unpin': '取消置顶', 'Rename': '重命名',
+    'Mark as unread': '标为未读', 'Mark as read': '标为已读', 'Delete': '删除',
+    'Dictate': '语音输入', 'Switch model': '切换模型', 'More options': '更多选项',
+    'New conversation': '新建对话', 'Chat history': '对话历史',
+    'Model': '模型', 'Default': '默认', 'Auto': '自动',
+  }));
+  const nativeUiLookup = new Map(Array.from(NATIVE_UI_ZH, ([en, zh]) => [en.toLowerCase(), zh]));
+  const NATIVE_SAFE_ATTRIBUTES = ['placeholder', 'aria-label', 'title'];
+  const NATIVE_PROTECTED_SELECTOR = [
+    'script', 'style', 'noscript', 'template', 'svg', 'mat-icon', '.material-icons',
+    '.google-symbols', '[contenteditable]', 'textarea', 'input', 'pre', 'code',
+    'user-query', '.user-query-container', '[data-test-id="user-query"]',
+    '[data-message-author-role="user"]', 'message-content', '.message-content',
+    '.markdown', '.markdown-main-panel', '[data-test-id="model-response-text"]',
+    '[data-inline-copy-host]', '[data-message-content]',
+    '[data-test-id="conversation-title"]', '[data-testid="conversation-title"]',
+    '.conversation-title', '.conversation-items-container', '[data-conversation-id]',
+    '[data-test-id="conversation"]', '[data-testid="conversation"]',
+    '[data-notebook-id]', '[data-project-id]', '.notebook-title', '.notebook-name',
+    '.project-title', '.project-name', '[data-test-id*="notebook-title"]',
+    '[data-test-id*="notebook-name"]', '[data-test-id*="project-title"]',
+    '[data-test-id*="project-name"]', '[data-testid*="notebook-title"]',
+    '[data-testid*="project-title"]', '[data-test-id="user-content"]',
+  ].join(',');
+  const NATIVE_RESPONSE_SELECTOR = 'model-response, response-container, .model-response, [data-message-author-role="model"], [data-model-response-turn-id]';
+  const NATIVE_CONTROL_SELECTOR = 'button, [role="button"], [role="toolbar"], [role="menuitem"]';
+  const nativeOriginals = new WeakMap();
+  const nativeTranslatedNodes = new Set();
+  const nativePendingRoots = new Set();
+  let nativeLanguageObserver = null;
+  let nativeLanguageTimer = null;
+  let nativeLanguageApplying = false;
+
+  function translateNativeLabel(value) {
+    if (typeof value !== 'string') return value;
+    const parts = value.match(/^(\s*)([\s\S]*?)(\s*)$/);
+    const label = parts[2].replace(/\s+/g, ' ');
+    let translated = nativeUiLookup.get(label.toLowerCase());
+    // Only closed, anchored UI phrases are templates. Never interpolate user names.
+    if (!translated) {
+      const location = label.match(/^Based on your places \((Home|Work)\)$/i);
+      const shortcut = label.match(/^(New chat|Search chats|Search|Settings|Dictate|Switch model)\s*\(((?:Ctrl|Alt|Shift|Meta|Cmd|⌘|⌥|\^|⇧)+(?:\s*\+\s*(?:[A-Z0-9]|Ctrl|Alt|Shift|Meta|Cmd))+|(?:⌘|⌥|\^|⇧)+[A-Z0-9])\)$/i);
+      if (location) translated = '根据你的地点（' + (location[1].toLowerCase() === 'home' ? '家' : '工作地点') + '）';
+      else if (shortcut) translated = nativeUiLookup.get(shortcut[1].toLowerCase()) + ' (' + shortcut[2] + ')';
+    }
+    return translated ? parts[1] + translated + parts[3] : value;
+  }
+
+  function isNativeProtected(element) {
+    if (!element || element.nodeType !== 1) return true;
+    if (element.closest(NATIVE_PROTECTED_SELECTOR) || isOwnNode(element)) return true;
+    const gxuAncestor = element.closest('[id^="gxu-"], [class^="gxu-"]');
+    if (gxuAncestor && gxuAncestor !== document.documentElement && gxuAncestor !== document.body) return true;
+    // Sidebar resource links carry arbitrary user names in both text and attributes.
+    const resource = element.closest('a[href]');
+    if (resource && /\/(?:app|chat|notebooks?|projects?)\/[^/?#]+/i.test(resource.getAttribute('href') || '')) return true;
+    if (element.closest(NATIVE_RESPONSE_SELECTOR) && !element.closest(NATIVE_CONTROL_SELECTOR)) return true;
+    return false;
+  }
+
+  function nativeChineseEnabled() {
+    // Auto restores the site's own language. Explicit Chinese enables the overlay.
+    return getLanguagePreference() === 'zh';
+  }
+
+  function updateNativeValue(node, property, enabled) {
+    const read = () => property === 'nodeValue' ? node.nodeValue : node.getAttribute(property);
+    const write = value => {
+      if (property === 'nodeValue') node.nodeValue = value;
+      else node.setAttribute(property, value);
+    };
+    const value = read();
+    let records = nativeOriginals.get(node);
+    let record = records?.get(property);
+    if (record && value !== record.translated) {
+      // Angular may reuse a node for a new label while Chinese is active.
+      records.delete(property);
+      record = null;
+    }
+    if (!enabled) {
+      if (record) {
+        write(record.original);
+        records.delete(property);
+      }
+    } else if (!record && value !== null) {
+      const translated = translateNativeLabel(value);
+      if (translated !== value) {
+        if (!records) nativeOriginals.set(node, records = new Map());
+        records.set(property, { original: value, translated });
+        nativeTranslatedNodes.add(node);
+        write(translated);
+      }
+    }
+    if (!records?.size) nativeTranslatedNodes.delete(node);
+  }
+
+  function restoreNativeNode(node) {
+    for (const property of Array.from(nativeOriginals.get(node)?.keys() || [])) updateNativeValue(node, property, false);
+  }
+
+  function translateNativeRoot(root) {
+    const enabled = nativeChineseEnabled();
+    const pending = [root];
+    while (pending.length) {
+      const node = pending.pop();
+      if (!node) continue;
+      const element = node.nodeType === 1 ? node : node.parentElement;
+      if (isNativeProtected(element)) {
+        restoreNativeNode(node);
+        if (node.nodeType === 1 && element.closest(NATIVE_RESPONSE_SELECTOR) && !element.closest(NATIVE_PROTECTED_SELECTOR) && !isOwnNode(element)) {
+          for (const child of node.childNodes) pending.push(child);
+        }
+        continue;
+      }
+      // Hidden branches are visited when shown by a class/style/aria-hidden mutation.
+      if (element.closest('[hidden], [aria-hidden="true"]')) continue;
+      if (node.nodeType === 3) {
+        if (!element.getClientRects || element.getClientRects().length) updateNativeValue(node, 'nodeValue', enabled);
+      } else if (node.nodeType === 1) {
+        if (!element.getClientRects || element.getClientRects().length) {
+          for (const property of NATIVE_SAFE_ATTRIBUTES) {
+            // A container's accessible name may include a user title or message.
+            if (!element.querySelector(NATIVE_PROTECTED_SELECTOR)) updateNativeValue(element, property, enabled);
+          }
+        }
+        // Response shells can contain both prose and native action toolbars.
+        for (const child of node.childNodes) pending.push(child);
+      }
+    }
+  }
+
+  function flushNativeTranslations() {
+    if (nativeLanguageApplying) return;
+    if (nativeLanguageTimer !== null) clearTimeout(nativeLanguageTimer);
+    nativeLanguageTimer = null;
+    nativeLanguageApplying = true;
+    try {
+      for (const node of nativeTranslatedNodes) {
+        const element = node.nodeType === 1 ? node : node.parentElement;
+        if (!nativeChineseEnabled() || !node.isConnected || isNativeProtected(element)) restoreNativeNode(node);
+      }
+      const roots = Array.from(nativePendingRoots);
+      nativePendingRoots.clear();
+      for (const root of roots) if (root.isConnected) translateNativeRoot(root);
+    } finally {
+      nativeLanguageApplying = false;
+    }
+  }
+
+  function queueNativeTranslation(root) {
+    if (!root) return;
+    const element = root.nodeType === 1 ? root : root.parentElement;
+    // Do not skip a response shell here, since its action buttons are eligible.
+    if (!element || element.closest(NATIVE_PROTECTED_SELECTOR) || isOwnNode(element)) return;
+    for (const queued of nativePendingRoots) {
+      if (queued === root || queued.contains?.(root)) return;
+      if (root.contains?.(queued)) nativePendingRoots.delete(queued);
+    }
+    nativePendingRoots.add(root);
+    if (nativeLanguageTimer === null) nativeLanguageTimer = setTimeout(flushNativeTranslations, 60);
+  }
+
+  function handleNativeMutations(mutations) {
+    for (const mutation of mutations) {
+      if (mutation.type === 'characterData') {
+        const record = nativeOriginals.get(mutation.target)?.get('nodeValue');
+        if (!record || mutation.target.nodeValue !== record.translated) queueNativeTranslation(mutation.target);
+      } else if (mutation.type === 'attributes') {
+        const record = nativeOriginals.get(mutation.target)?.get(mutation.attributeName);
+        if (!record || mutation.target.getAttribute(mutation.attributeName) !== record.translated) queueNativeTranslation(mutation.target);
+      } else {
+        for (const node of mutation.addedNodes) queueNativeTranslation(node);
+        if (mutation.removedNodes.length) queueNativeTranslation(mutation.target);
+      }
+    }
+  }
+
+  function startNativeTranslations() {
+    if (nativeLanguageObserver || !document.body) return;
+    nativeLanguageObserver = new MutationObserver(handleNativeMutations);
+    nativeLanguageObserver.observe(document.body, {
+      subtree: true, childList: true, characterData: true, attributes: true,
+      attributeFilter: [...NATIVE_SAFE_ATTRIBUTES, 'class', 'style', 'hidden', 'aria-hidden', 'href', 'contenteditable'],
+    });
+    queueNativeTranslation(document.body);
+  }
+
+  function stopNativeTranslations() {
+    nativeLanguageObserver?.disconnect();
+    nativeLanguageObserver = null;
+    if (nativeLanguageTimer !== null) clearTimeout(nativeLanguageTimer);
+    nativeLanguageTimer = null;
+    nativePendingRoots.clear();
+    for (const node of nativeTranslatedNodes) restoreNativeNode(node);
   }
 
   function getAccountIndex(href = location.href) {
@@ -1020,6 +1276,9 @@
       }
 
       .gxu-pop-footer {
+        position: relative;
+        flex-wrap: nowrap;
+        gap: 6px;
         margin-top: 11px;
         padding-top: 8px;
         border-top: 1px solid var(--gxu-border);
@@ -1028,6 +1287,14 @@
         justify-content: space-between;
         font-size: 11px;
         color: var(--gxu-text-muted);
+      }
+
+      #gxu-pop-updated {
+        min-width: 0;
+        margin-right: auto;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
 
       /* Right-Side Codex Desktop-Style Turn Timeline Rail */
@@ -2310,8 +2577,16 @@
       }
 
       .gxu-quick-mention-menu {
-        min-width: 248px;
-        max-width: 310px;
+        min-width: 0;
+        width: 310px;
+        max-width: calc(100vw - 24px);
+        max-height: calc(100vh - 24px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+
+      .gxu-quick-mention-menu > * {
+        flex-shrink: 0;
       }
 
       .gxu-qm-header {
@@ -4959,7 +5234,7 @@
     const gemMenu = document.querySelector?.('[data-test-id="gem-mode-menu"]');
     if (gemMenu && isElementRendered(gemMenu)) return gemMenu;
     const btnId = btn.id;
-    const menus = Array.from(document.querySelectorAll?.('[role="menu"]') || []).filter(isElementRendered);
+    const menus = Array.from(document.querySelectorAll?.('[role="menu"]') || []).filter((m) => !isOwnNode(m) && isElementRendered(m));
     if (btnId) {
       const labelled = menus.find((m) => m.getAttribute?.('aria-labelledby') === btnId);
       if (labelled) return labelled;
@@ -6335,7 +6610,9 @@
     nativeBtn.click();
     let frames = 0;
     const attach = () => {
-      const menu = document.querySelector?.('.mat-mdc-menu-panel.conversation-actions-menu, .mat-mdc-menu-panel, [data-base-ui-portal] [role="menu"], [role="menu"]');
+      const menu = Array.from(
+        document.querySelectorAll?.('.mat-mdc-menu-panel.conversation-actions-menu, .mat-mdc-menu-panel, [data-base-ui-portal] [role="menu"], [role="menu"]') || []
+      ).find((m) => !isOwnNode(m));
       if (menu && !isOwnNode(menu)) {
         if (autoAction) {
           chatRow?.removeAttribute?.('data-menu-open');
@@ -9465,6 +9742,161 @@
     setTimeout(() => textarea.focus?.(), 20);
   }
 
+  const DEFAULT_QUICK_PROMPT_PRESETS = [
+    {
+      label: '深度推演核验',
+      text: '不要走捷径或给概括版。每一步均做最深层次推演, 主动找反例与边界漏洞, 逐项核验无误后再输出完整结论。',
+    },
+  ];
+
+  function makeQuickPromptPreset(label, text) {
+    if (typeof text !== 'string' || !text.trim()) return null;
+    const trimmed = text.trim();
+    return {
+      label: (typeof label === 'string' && label.trim()) || Array.from(trimmed).slice(0, 14).join(''),
+      text: trimmed,
+    };
+  }
+
+  function loadQuickPromptPresets() {
+    try {
+      const raw = JSON.parse(safeGetStorage(STORAGE_KEYS.quickPromptPresets));
+      if (Array.isArray(raw)) {
+        return raw.map((p) => makeQuickPromptPreset(p?.label, p?.text)).filter(Boolean);
+      }
+    } catch {
+      // Fall back to the built-in presets if storage is unreadable.
+    }
+    return DEFAULT_QUICK_PROMPT_PRESETS;
+  }
+
+  function parseQuickPromptPresetsText(value) {
+    return value.split(/\r?\n/).map((line) => {
+      const separator = line.indexOf('|');
+      return separator < 0
+        ? makeQuickPromptPreset('', line)
+        : makeQuickPromptPreset(line.slice(0, separator), line.slice(separator + 1));
+    }).filter(Boolean);
+  }
+
+  function findQuickPromptEditor() {
+    return findComposerEditor() || pickPreferredVisibleElement(
+      'input-area-v2 :is([contenteditable="true"], textarea), ' +
+      '.input-area-container :is([contenteditable="true"], textarea), textarea[data-test-id="prompt-input"]'
+    );
+  }
+
+  function insertQuickPromptText(promptText) {
+    const text = promptText.trim();
+    const editor = findQuickPromptEditor();
+    if (!editor || !text || editor.disabled || editor.readOnly) return false;
+
+    const isTextarea = editor.tagName === 'TEXTAREA';
+    const current = isTextarea ? editor.value : (editor.innerText ?? editor.textContent ?? '').replace(/\u200b/g, '');
+    const focusEnd = () => {
+      if (isTextarea) {
+        editor.focus();
+        editor.setSelectionRange(editor.value.length, editor.value.length);
+      } else {
+        editor.focus();
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        range.collapse(false);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      }
+    };
+    if (current.trim().includes(text)) {
+      focusEnd();
+      return true;
+    }
+
+    let addition = (current.trim() && !/\s$/.test(current) ? '\n' : '') + text;
+    focusEnd();
+    // Native editing preserves undo and lets the live editor reconcile the input event.
+    try {
+      // A soft break adds one newline without creating a new editor paragraph.
+      if (!isTextarea && addition.startsWith('\n') && document.execCommand('insertLineBreak')) addition = text;
+      if (document.execCommand('insertText', false, addition)) return true;
+    } catch {
+      // Fall back to a plain-text edit, never HTML or the mention flow.
+    }
+    if (isTextarea) {
+      editor.setRangeText(addition, current.length, current.length, 'end');
+    } else {
+      const range = window.getSelection()?.rangeCount ? window.getSelection().getRangeAt(0) : null;
+      if (!range || !editor.contains(range.endContainer)) return false;
+      const fragment = document.createDocumentFragment();
+      addition.split('\n').forEach((line, index) => {
+        if (index) fragment.appendChild(document.createElement('br'));
+        if (line) fragment.appendChild(document.createTextNode(line));
+      });
+      range.insertNode(fragment);
+    }
+    editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: addition }));
+    focusEnd();
+    return true;
+  }
+
+  function openQuickPromptPresetsModal() {
+    ensureProjectFloatingDOM();
+    closeQuickMentionMenu();
+    closeProjectPopups();
+    clearChildren(projectModalBackdropEl);
+
+    const title = uiText('Customize prompts', '自定义提示词');
+    const textarea = h('textarea', {
+      className: 'gxu-qm-textarea',
+      id: 'gxu-qp-presets-input',
+      'aria-label': title,
+      'aria-describedby': 'gxu-qp-presets-hint',
+      spellcheck: 'false',
+    });
+    const fill = (presets) => {
+      textarea.value = presets.map((p) => `${p.label} | ${p.text}`).join('\n');
+    };
+    fill(loadQuickPromptPresets());
+
+    const close = () => {
+      projectModalBackdropEl.setAttribute('data-open', 'false');
+      quickMentionBtnEl?.focus();
+    };
+    const reset = h('button', { type: 'button', className: 'gxu-modal-btn', textContent: uiText('Reset defaults', '恢复默认') });
+    reset.addEventListener('click', () => {
+      fill(DEFAULT_QUICK_PROMPT_PRESETS);
+      textarea.focus();
+    });
+    const cancel = h('button', { type: 'button', className: 'gxu-modal-btn', textContent: uiText('Cancel', '取消') });
+    cancel.addEventListener('click', close);
+    const save = h('button', {
+      type: 'button', className: 'gxu-modal-btn', 'data-primary': 'true', textContent: uiText('Save', '保存'),
+    });
+    save.addEventListener('click', () => {
+      safeSetStorage(STORAGE_KEYS.quickPromptPresets, JSON.stringify(parseQuickPromptPresetsText(textarea.value)));
+      close();
+    });
+    const card = h('div', {
+      className: 'gxu-modal-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'gxu-qp-presets-title',
+    }, [
+      h('div', { className: 'gxu-modal-title', id: 'gxu-qp-presets-title', textContent: title }),
+      h('div', {
+        className: 'gxu-qm-hint', id: 'gxu-qp-presets-hint',
+        textContent: uiText(
+          'One prompt per line: Title | Prompt. Without |, the first 14 characters become the title.',
+          '每行一条，格式为「标题 | 提示词正文」。不写 | 时，取前 14 个字作标题。'
+        ),
+      }),
+      textarea,
+      h('div', { className: 'gxu-modal-actions' }, [reset, cancel, save]),
+    ]);
+    card.addEventListener('pointerdown', (e) => e.stopPropagation());
+    card.addEventListener('click', (e) => e.stopPropagation());
+    projectModalBackdropEl.appendChild(card);
+    projectModalBackdropEl.setAttribute('data-open', 'true');
+    textarea.focus();
+  }
+
   function openQuickMentionMenu(anchorRect) {
     ensureQuickMentionMenuDOM();
     closeProjectPopups();
@@ -9488,15 +9920,15 @@
         'button',
         {
           type: 'button',
-          className: 'gxu-fm-item',
+          className: 'gxu-fm-item gxu-qm-item',
           role: 'menuitem',
           'data-preset-id': preset.id,
         },
         [
           makeProjectIconSvg('extension', 'currentColor', 18),
           h('span', { className: 'gxu-qm-item-body' }, [
-            h('span', { className: 'gxu-fm-label', textContent: preset.label }),
-            h('span', { className: 'gxu-qm-sub', textContent: subText }),
+            h('span', { className: 'gxu-fm-label gxu-qm-item-title', textContent: preset.label }),
+            h('span', { className: 'gxu-qm-sub gxu-qm-item-sub', textContent: subText }),
           ]),
           allAttached
             ? h('span', { className: 'gxu-fm-check' }, [makeLumiUiSvg('check', 16)])
@@ -9511,18 +9943,50 @@
       quickMentionMenuEl.appendChild(itemBtn);
     });
 
-    quickMentionMenuEl.appendChild(h('div', { className: 'gxu-fm-sep' }));
-
     const manageBtn = h('button', { type: 'button', className: 'gxu-fm-item', role: 'menuitem' }, [
       makeLumiUiSvg('edit', 18),
-      h('span', { className: 'gxu-fm-label', textContent: uiText('Customize presets…', '自定义预设…') }),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('Customize @ presets…', '自定义 @ 预设…') }),
     ]);
     manageBtn.addEventListener('click', () => {
       openQuickMentionPresetsModal();
     });
     quickMentionMenuEl.appendChild(manageBtn);
+    quickMentionMenuEl.appendChild(h('div', { className: 'gxu-fm-sep', role: 'separator' }));
+    quickMentionMenuEl.appendChild(h('div', {
+      className: 'gxu-qm-header', textContent: uiText('Quick prompts', '快捷提示词'),
+    }));
+
+    loadQuickPromptPresets().forEach((preset, idx) => {
+      const shortcut = idx < 9 ? 'Alt+Shift+' + (idx + 1) : null;
+      const item = h('button', {
+        type: 'button', className: 'gxu-fm-item gxu-qm-item', role: 'menuitem',
+        ...(shortcut ? { 'aria-keyshortcuts': shortcut } : {}),
+      }, [
+        svg('svg', {
+          viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6',
+          'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true',
+        }, [svg('path', { d: 'M7 3h7l5 5v12a1 1 0 0 1-1 1H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm7 0v5h5M8.5 12h7m-7 4h7' })]),
+        h('span', { className: 'gxu-qm-item-body' }, [
+          h('span', { className: 'gxu-fm-label gxu-qm-item-title', textContent: preset.label }),
+          h('span', { className: 'gxu-qm-sub gxu-qm-item-sub', textContent: preset.text, title: preset.text }),
+        ]),
+        shortcut ? h('span', { className: 'gxu-qm-kbd', textContent: shortcut }) : null,
+      ]);
+      item.addEventListener('click', () => {
+        closeQuickMentionMenu();
+        insertQuickPromptText(preset.text);
+      });
+      quickMentionMenuEl.appendChild(item);
+    });
+    const managePrompts = h('button', { type: 'button', className: 'gxu-fm-item', role: 'menuitem' }, [
+      makeLumiUiSvg('edit', 18),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('Customize prompts…', '自定义提示词…') }),
+    ]);
+    managePrompts.addEventListener('click', openQuickPromptPresetsModal);
+    quickMentionMenuEl.appendChild(managePrompts);
 
     setAttrIfChanged(quickMentionMenuEl, 'data-open', 'true');
+    quickMentionMenuEl.scrollTop = 0;
     if (quickMentionBtnEl) {
       setAttrIfChanged(quickMentionBtnEl, 'data-open', 'true');
       setAttrIfChanged(quickMentionBtnEl, 'aria-expanded', 'true');
@@ -9945,6 +10409,7 @@
   function init() {
     ensureStyles();
     syncTheme();
+    startNativeTranslations();
 
     const acct = getAccountIndex();
     currentQuota = loadCachedQuota(acct);
@@ -10083,6 +10548,7 @@
     const doCleanup = () => {
       if (cleanedUp) return;
       cleanedUp = true;
+      stopNativeTranslations();
       try {
         observer.disconnect();
       } catch {
@@ -10219,6 +10685,18 @@
         }
         return;
       }
+      if (isQuickMentionEnabled() && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.isComposing &&
+          projectModalBackdropEl?.getAttribute('data-open') !== 'true') {
+        // Shift changes e.key on many layouts; e.code still identifies the number row.
+        const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1];
+        const preset = digit && loadQuickPromptPresets()[Number(digit) - 1];
+        if (preset && insertQuickPromptText(preset.text)) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeQuickMentionMenu();
+        }
+        return;
+      }
       if (
         isQuickMentionEnabled() &&
         e.altKey &&
@@ -10295,6 +10773,14 @@
   if (typeof window.__GXU_TEST_HOOK__ === 'function') {
     window.__GXU_TEST_HOOK__({
       getLanguagePreference,
+      NATIVE_UI_ZH,
+      translateNativeLabel,
+      translateNativeRoot,
+      flushNativeTranslations,
+      queueNativeTranslation,
+      handleNativeMutations,
+      startNativeTranslations,
+      stopNativeTranslations,
       setLanguagePreference,
       getAccountIndex,
       getAccountPrefix,
@@ -10353,6 +10839,9 @@
       loadQuickMentionPresets,
       saveQuickMentionPresets,
       parseQuickMentionPresetsText,
+      loadQuickPromptPresets,
+      parseQuickPromptPresetsText,
+      insertQuickPromptText,
       isQuickMentionEnabled,
       setQuickMentionEnabled,
       getAttachedMentionTitles,
