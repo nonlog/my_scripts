@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.16
+// @version      2.2.17
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -4525,15 +4525,15 @@
     const aria = (btn.getAttribute?.('aria-label') || '').trim();
     const rawText = (btn.innerText || btn.textContent || '').trim();
     const cleanedText = stripMaterialIconLigatures(rawText);
-    const ariaSelectionMatch = aria.match(/(?:currently|selected\s+model\s*:)\s*(.+)$/i);
+    const ariaSelectionMatch = aria.match(/(?:currently|selected\s+model\s*:|当前模式为|目前模式為)\s*[“"「『]?([^”"」』]+)[”"」』]?$/i);
     const ariaSelection = ariaSelectionMatch ? stripMaterialIconLigatures(ariaSelectionMatch[1]) : '';
     const effectiveLabel = cleanedText || ariaSelection || aria;
     const combinedSelection = `${cleanedText} ${ariaSelection}`.trim() || aria;
 
     const isAuto = /^(?:auto(?:\b|\s|$)|自动|自動)/i.test(effectiveLabel) || /^(?:auto|自动|自動)$/i.test(ariaSelection);
-    const isHigh = /\bhigh\b|(?:^|\s)高(?:$|\s)/i.test(combinedSelection);
-    const isMedium = /\bmedium\b|(?:^|\s)中(?:$|\s)/i.test(combinedSelection);
-    const isLow = /\blow\b|(?:^|\s)低(?:$|\s)/i.test(combinedSelection);
+    const isHigh = /\bhigh\b|(?:^|\s|[A-Za-z0-9])高(?:$|[\s”"」』])/i.test(combinedSelection);
+    const isMedium = /\bmedium\b|(?:^|\s|[A-Za-z0-9])中(?:$|[\s”"」』])/i.test(combinedSelection);
+    const isLow = /\blow\b|(?:^|\s|[A-Za-z0-9])低(?:$|[\s”"」』])/i.test(combinedSelection);
     const thinkingLevel = isHigh ? 'high' : isMedium ? 'medium' : isLow ? 'low' : '';
     const modelBase =
       effectiveLabel
@@ -4548,7 +4548,7 @@
   function findModePickerButton() {
     const btns = Array.from(
       document.querySelectorAll?.(
-        '[data-test-id="bard-mode-menu-button"], [data-testid="bard-mode-menu-button"], button[aria-label^="Selected model:"], button[aria-label*="mode picker" i], button[aria-label*="已选择的模型"], button[aria-label*="已選取的模型"], button[aria-label*="选择模型"], button[aria-label*="選擇模型"]'
+        '[data-test-id="bard-mode-menu-button"], [data-testid="bard-mode-menu-button"], button[aria-label^="Selected model:"], button[aria-label*="mode picker" i], button[aria-label*="模式选择器"], button[aria-label*="模式選擇器"], button[aria-label*="当前模式"], button[aria-label*="目前模式"], button[aria-label*="已选择的模型"], button[aria-label*="已選取的模型"], button[aria-label*="选择模型"], button[aria-label*="選擇模型"]'
       ) || []
     );
     for (const btn of btns) {
@@ -4696,12 +4696,12 @@
     const ctrlId = btn.getAttribute?.('aria-controls');
     if (ctrlId) {
       const byCtrl = document.getElementById(ctrlId);
-      if (byCtrl) return byCtrl;
+      if (byCtrl && isElementRendered(byCtrl)) return byCtrl;
     }
     const gemMenu = document.querySelector?.('[data-test-id="gem-mode-menu"]');
-    if (gemMenu) return gemMenu;
+    if (gemMenu && isElementRendered(gemMenu)) return gemMenu;
     const btnId = btn.id;
-    const menus = Array.from(document.querySelectorAll?.('[role="menu"]') || []);
+    const menus = Array.from(document.querySelectorAll?.('[role="menu"]') || []).filter(isElementRendered);
     if (btnId) {
       const labelled = menus.find((m) => m.getAttribute?.('aria-labelledby') === btnId);
       if (labelled) return labelled;
@@ -4745,7 +4745,7 @@
     const btn = findModePickerButton();
     if (!btn) return false;
     if (btn.disabled || btn.getAttribute?.('aria-disabled') === 'true') return false;
-    if (btn.getAttribute?.('aria-expanded') === 'true') return false;
+    if (btn.getAttribute?.('aria-expanded') === 'true' || isElementRendered(document.querySelector?.('[data-test-id="gem-mode-menu"]'))) return false;
 
     const { meta, convKey, workspaceMode, scopeKey } = getCurrentAutoHighScope(btn);
     if (workspaceMode === 'task') return false;
@@ -4784,7 +4784,7 @@
     (async () => {
       let outcome = 'retry';
       try {
-        const menu = await pollForValue(() => findRootModeMenu(btn), [40, 60, 80, 100]);
+        const menu = await pollForValue(() => { const m = findRootModeMenu(btn); return m && isElementRendered(m) && m.querySelector?.('[role="menuitem"], [role="menuitemradio"]') ? m : null; }, [40, 60, 80, 100, 150]);
         if (menu) {
           let thinkingItems = collectThinkingRadios(menu);
           let targetEntry = thinkingItems.find((x) => x.level === targetLevel) || null;
@@ -4793,7 +4793,8 @@
             const subTrigger = findThinkingSubmenuTrigger(menu);
             if (subTrigger) {
               const subText = stripMaterialIconLigatures(subTrigger.innerText || subTrigger.textContent || '');
-              if (subTriggerAlreadyRe.test(subText)) {
+              const subHasInlineRadios = (subTrigger.querySelectorAll?.('[role="menuitemradio"]').length || 0) > 0;
+              if (!subHasInlineRadios && !/低[\s\S]*高|low[\s\S]*high/i.test(subText) && subTriggerAlreadyRe.test(subText)) {
                 outcome = 'already_target';
               } else {
                 subTrigger.click?.();
@@ -4806,6 +4807,10 @@
                     const hit = subItems.find((x) => x.level === targetLevel);
                     if (hit) return hit;
                   }
+                  const inlineItems = collectThinkingRadios(menu);
+                  const inlineHit = inlineItems.find((x) => x.level === targetLevel && isElementRendered(x.el))
+                    || inlineItems.find((x) => x.level === targetLevel);
+                  if (inlineHit) return inlineHit;
                   return null;
                 };
 
@@ -4853,9 +4858,12 @@
         }
       } finally {
         const liveBtn = findModePickerButton() || btn;
-        if (liveBtn.getAttribute?.('aria-expanded') === 'true') {
+        if (outcome === 'clicked_target') {
+          await pollForValue(() => (!isElementRendered(document.querySelector?.('[data-test-id="gem-mode-menu"]')) ? true : null), [60, 80, 100]);
+        }
+        if (liveBtn.getAttribute?.('aria-expanded') === 'true' || isElementRendered(document.querySelector?.('[data-test-id="gem-mode-menu"]'))) {
           closeActiveMenuOverlay(liveBtn);
-          await waitMs(30);
+          await pollForValue(() => (!isElementRendered(document.querySelector?.('[data-test-id="gem-mode-menu"]')) ? true : null), [60, 80, 100]);
         }
         document.documentElement?.classList?.remove('gxu-auto-thinking-stealth');
         autoHighInFlight = false;
