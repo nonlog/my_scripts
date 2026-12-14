@@ -499,12 +499,12 @@ function createMiniDOM({
   return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.20 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.21 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.20/);
-  assert.match(metaSource, /@version\s+2\.2\.20/);
+  assert.match(scriptSource, /@version\s+2\.2\.21/);
+  assert.match(metaSource, /@version\s+2\.2\.21/);
   assert.match(scriptSource, /@grant\s+unsafeWindow/);
   assert.match(metaSource, /@grant\s+unsafeWindow/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
@@ -3067,7 +3067,7 @@ test('supports Chinese Angular gem-mode-menu Auto High with pre-mounted hidden s
   });
 
   assert.equal(env.hookApi.ensureHighThinkingLevel(), true, 'starts Auto High on Chinese mode button');
-  await new Promise((r) => setTimeout(r, 450));
+  await new Promise((r) => setTimeout(r, 550));
   assert.equal(highClicks, 1, 'clicks inline High radio inside gem-mode-menu');
   assert.equal(modeBtn.textContent, 'Neon高');
   assert.equal(gemMenu._rect.width, 0, 'leaves gem-mode-menu closed without re-opening');

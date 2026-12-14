@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.20
+// @version      2.2.21
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -9364,13 +9364,67 @@
     return editor.querySelectorAll('[data-at-mention-chip="true"]').length;
   }
 
-  function nextMentionFrame(delayMs = 16) {
+  function nextMentionFrame(delayMs = 0) {
     return new Promise((resolve) => {
-      if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => setTimeout(resolve, delayMs));
+      if (delayMs > 0) {
+        setTimeout(resolve, delayMs);
+      } else if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => resolve());
       } else {
-        setTimeout(resolve, Math.min(delayMs, 4));
+        setTimeout(resolve, 0);
       }
+    });
+  }
+
+  function waitForDomCondition(checkFn, timeoutMs = 800, observeTarget = document.body) {
+    let initial = null;
+    try {
+      initial = checkFn();
+    } catch {
+      initial = null;
+    }
+    if (initial) return Promise.resolve(initial);
+    return new Promise((resolve) => {
+      let settled = false;
+      let mo = null;
+      let pollTimer = null;
+      let timeoutId = null;
+      const finish = (val) => {
+        if (settled) return;
+        settled = true;
+        try {
+          mo?.disconnect();
+        } catch {
+          // Ignore
+        }
+        if (pollTimer !== null) clearTimeout(pollTimer);
+        if (timeoutId !== null) clearTimeout(timeoutId);
+        resolve(val);
+      };
+      const probe = () => {
+        if (settled) return;
+        try {
+          const val = checkFn();
+          if (val) finish(val);
+        } catch {
+          // Ignore transient probe errors
+        }
+      };
+      if (typeof MutationObserver === 'function' && observeTarget) {
+        try {
+          mo = new MutationObserver(probe);
+          mo.observe(observeTarget, { childList: true, subtree: true, attributes: true });
+        } catch {
+          mo = null;
+        }
+      }
+      const tick = () => {
+        if (settled) return;
+        probe();
+        if (!settled) pollTimer = setTimeout(tick, 12);
+      };
+      pollTimer = setTimeout(tick, 12);
+      timeoutId = setTimeout(() => finish(null), timeoutMs);
     });
   }
 
@@ -9481,7 +9535,6 @@
   async function moveCaretToMentionSlot(editor) {
     if (!editor) return { addedGuardSpace: false };
     editor.focus?.();
-    await nextMentionFrame(16);
     const paragraphs = editor.querySelectorAll?.('p');
     const lastP = paragraphs && paragraphs.length > 0 ? paragraphs[paragraphs.length - 1] : editor;
     if (typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
@@ -9492,7 +9545,6 @@
         range.collapse(false);
         sel.removeAllRanges();
         sel.addRange(range);
-        await nextMentionFrame(16);
       }
     }
     const nodes = Array.from(lastP.childNodes || []).filter((n) => !(n.nodeType === 1 && n.tagName === 'BR'));
@@ -9510,7 +9562,7 @@
     }
     if (needsSpace) {
       insertEditorText(editor, ' ');
-      await nextMentionFrame(16);
+      await nextMentionFrame(0);
     }
     return { addedGuardSpace: needsSpace };
   }
@@ -9532,14 +9584,14 @@
     sel.addRange(range);
   }
 
-  async function insertSingleMentionTool(editor, toolName) {
+  async function insertSingleMentionTool(editor, toolName, { isLast = false } = {}) {
     const targetNorm = normalizeMentionName(toolName);
     const { addedGuardSpace } = await moveCaretToMentionSlot(editor);
     const chipsBefore = countAttachedMentions(editor);
     let typedChars = 1;
     insertEditorText(editor, '@');
 
-    let panel = await pollForValue(() => findMentionPanel(), [35, 55, 80, 110, 150, 200, 250]);
+    let panel = await waitForDomCondition(() => findMentionPanel(), 850);
     if (!panel) {
       deleteEditorCharsBeforeCaret(editor, typedChars);
       if (addedGuardSpace) deleteEditorCharsBeforeCaret(editor, 1);
@@ -9551,31 +9603,32 @@
       // Filter the mention list by typing the connector name so virtualized/long lists surface it
       insertEditorText(editor, toolName);
       typedChars += toolName.length;
-      itemBtn = await pollForValue(() => {
+      itemBtn = await waitForDomCondition(() => {
         const livePanel = findMentionPanel();
         return livePanel ? findMentionMenuItem(livePanel, toolName) : null;
-      }, [45, 75, 110, 150, 200]);
+      }, 650);
     }
 
     if (!itemBtn) {
       deleteEditorCharsBeforeCaret(editor, typedChars);
       if (addedGuardSpace) deleteEditorCharsBeforeCaret(editor, 1);
-      await nextMentionFrame(24);
       return false;
     }
 
     itemBtn.click?.();
     const attachedOk = Boolean(
-      await pollForValue(
+      await waitForDomCondition(
         () =>
           getAttachedMentionTitles(editor).has(targetNorm) || countAttachedMentions(editor) > chipsBefore
             ? true
             : null,
-        [35, 55, 80, 110, 150, 200]
+        700,
+        editor
       )
     );
-    await pollForValue(() => (!findMentionPanel() ? true : null), [25, 45, 70]);
-    await nextMentionFrame(24);
+    if (!isLast) {
+      await waitForDomCondition(() => (!findMentionPanel() ? true : null), 200);
+    }
     return attachedOk;
   }
 
@@ -9617,8 +9670,9 @@
     const inserted = [];
     const missing = [];
     try {
-      for (const toolName of pending) {
-        const ok = await insertSingleMentionTool(editor, toolName);
+      for (let i = 0; i < pending.length; i++) {
+        const toolName = pending[i];
+        const ok = await insertSingleMentionTool(editor, toolName, { isLast: i === pending.length - 1 });
         if (ok) inserted.push(toolName);
         else missing.push(toolName);
       }
