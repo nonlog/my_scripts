@@ -41,6 +41,7 @@ function createMiniDOM({
         left: '',
         right: '',
         top: '',
+        bottom: '',
         width: '',
         _props: new Map(),
         setProperty(k, v) { self.style._props.set(k, String(v)); },
@@ -48,6 +49,7 @@ function createMiniDOM({
           self.style._props.delete(k);
           if (k === 'left') self.style.left = '';
           if (k === 'top') self.style.top = '';
+          if (k === 'bottom') self.style.bottom = '';
         },
       };
       this.classList = {
@@ -430,10 +432,17 @@ function createMiniDOM({
     search: parsedUrl.search,
   };
 
+  const windowListeners = new Map();
   const windowObj = {
     innerWidth: 1440,
     innerHeight: 900,
-    addEventListener() {},
+    addEventListener(type, fn) {
+      if (!windowListeners.has(type)) windowListeners.set(type, []);
+      windowListeners.get(type).push(fn);
+    },
+    dispatch(type, event = {}) {
+      for (const fn of windowListeners.get(type) || []) fn(event);
+    },
     matchMedia: () => ({ matches: false }),
     __GXU_TEST_HOOK__(api) {
       hookApi = api;
@@ -487,15 +496,15 @@ function createMiniDOM({
   };
 
   vm.runInNewContext(scriptSource, context, { filename: 'gemini-companion.user.js' });
-  return { hookApi, document, location, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
+  return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.17 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.18 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.17/);
-  assert.match(metaSource, /@version\s+2\.2\.17/);
+  assert.match(scriptSource, /@version\s+2\.2\.18/);
+  assert.match(metaSource, /@version\s+2\.2\.18/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
   assert.doesNotMatch(scriptSource, /loadCachedQuota\([^)]*\);\s*loadProjectState\([^)]+\)/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
@@ -739,8 +748,11 @@ test('ignores upper sidebar or conversation-area settings matches and anchors to
   env.hookApi.mountQuotaWidget();
 
   const badge = env.document.getElementById('gxu-avatar-quota');
-  const topPx = parseInt(badge.style.top, 10);
+  const topPx = badge._rect.top;
+  const bottomPx = parseInt(badge.style.bottom, 10);
   assert.equal(badge.hasAttribute('data-hidden'), false);
+  assert.equal(badge.style.top, 'auto');
+  assert.ok(bottomPx >= 4 && bottomPx <= 40, `expected badge bottom near footer (4..40), got ${bottomPx}`);
   assert.ok(topPx >= 840, `expected badge top near bottom footer (>=840), got ${topPx}`);
 });
 
@@ -2718,7 +2730,8 @@ test('v2.2.10 ignores off-screen actions-menu-button whose aria-label contains "
   const badge = env.document.getElementById('gxu-avatar-quota');
   assert.ok(badge, 'quota badge exists');
   assert.equal(badge.getAttribute('data-hidden'), null, 'quota badge remains visible');
-  const topPx = parseInt(badge.style.top, 10);
+  const topPx = badge._rect.top;
+  assert.equal(badge.style.top, 'auto', 'quota badge uses bottom anchoring');
   assert.ok(topPx < 880, `quota badge anchored to footer gear (${topPx}px), not off-screen chat action (922px)`);
 });
 
@@ -3055,4 +3068,48 @@ test('supports Chinese Angular gem-mode-menu Auto High with pre-mounted hidden s
   assert.equal(modeBtn.textContent, 'Neon高');
   assert.equal(gemMenu._rect.width, 0, 'leaves gem-mode-menu closed without re-opening');
   assert.equal(env.hookApi.ensureHighThinkingLevel(), false, 'recognizes compact Neon高 label as already high');
+});
+
+test('v2.2.18 renders M3 custom language pill menu and bottom-anchors quota badge & popover across Chrome debug infobar viewport shrinks', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/app/abc?hl=en' });
+  env.document.documentElement.setAttribute('lang', 'en');
+
+  // 1. Custom M3 language pill button + floating menu replaces native <select>
+  const langBtn = env.document.getElementById('gxu-language-select');
+  const langMenu = env.document.getElementById('gxu-language-menu');
+  assert.equal(langBtn.tagName, 'BUTTON', 'language trigger is a custom M3 button, not native <select>');
+  assert.equal(langBtn.getAttribute('data-open'), 'false');
+  assert.equal(langMenu.getAttribute('data-open'), 'false');
+
+  // Open menu and click 中文 option
+  langBtn.dispatch('click', { target: langBtn });
+  assert.equal(langBtn.getAttribute('data-open'), 'true');
+  assert.equal(langMenu.getAttribute('data-open'), 'true');
+  const zhOpt = Array.from(langMenu.querySelectorAll('.gxu-lang-option')).find((el) => el.getAttribute('data-value') === 'zh');
+  assert.ok(zhOpt, 'zh menu option exists');
+  zhOpt.dispatch('click', { target: zhOpt });
+  assert.equal(langBtn.value, 'zh');
+  assert.equal(langMenu.getAttribute('data-open'), 'false', 'selecting option closes menu');
+  assert.equal(zhOpt.getAttribute('data-selected'), 'true');
+  assert.equal(env.document.querySelector('.gxu-pop-title').textContent, '用量上限');
+
+  // 2. Bottom-anchored badge and popover stay pinned to footer when top Chrome debug infobar shrinks viewport
+  const badge = env.document.getElementById('gxu-avatar-quota');
+  const popover = env.document.getElementById('gxu-quota-popover');
+  badge.dispatch('click', { target: badge });
+  assert.equal(popover.getAttribute('data-open'), 'true');
+  assert.equal(badge.style.top, 'auto');
+  assert.equal(popover.style.top, 'auto');
+  const initialBadgeBottom = parseInt(badge.style.bottom, 10);
+  const initialPopBottom = parseInt(popover.style.bottom, 10);
+  assert.ok(initialBadgeBottom >= 10 && initialBadgeBottom <= 30, `initial badge bottom=${initialBadgeBottom}`);
+  assert.ok(initialPopBottom > initialBadgeBottom + 30, `popover sits above badge (${initialPopBottom} > ${initialBadgeBottom})`);
+
+  // Simulate Chrome top debug infobar appearing: viewport shrinks by 40px and bottom-pinned gear shifts up 40px
+  env.window.innerHeight = 860;
+  env.gearBtn._rect = { left: 224, top: 810, right: 256, bottom: 842, width: 32, height: 32 };
+  env.window.dispatch('resize');
+  assert.equal(parseInt(badge.style.bottom, 10), initialBadgeBottom, 'badge bottom stays invariant when top debug infobar appears');
+  assert.equal(parseInt(popover.style.bottom, 10), initialPopBottom, 'popover bottom stays invariant when top debug infobar appears');
+  assert.equal(popover.style.top, 'auto');
 });

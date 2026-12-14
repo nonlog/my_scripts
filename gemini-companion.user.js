@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.17
+// @version      2.2.18
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -1271,6 +1271,115 @@
 
       .gxu-pop-toggle[data-workspace-mode="task"] {
         opacity: 0.65;
+      }
+
+      .gxu-lang-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+      }
+
+      .gxu-lang-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        border: 1px solid var(--gxu-border);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--gxu-text-secondary);
+        font-family: var(--gxu-font);
+        font-size: 11px;
+        font-weight: 500;
+        line-height: 1.2;
+        padding: 2px 8px 2px 9px;
+        cursor: pointer;
+        transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+      }
+
+      .gxu-lang-btn:hover,
+      .gxu-lang-btn[data-open="true"] {
+        background: var(--gxu-surface-hover);
+        color: var(--gxu-text-primary);
+      }
+
+      .gxu-lang-btn[data-open="true"] {
+        border-color: var(--gxu-accent-5h);
+        color: var(--gxu-accent-5h);
+      }
+
+      .gxu-lang-chevron {
+        flex: 0 0 auto;
+        opacity: 0.8;
+        transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
+      }
+
+      .gxu-lang-btn[data-open="true"] .gxu-lang-chevron {
+        transform: rotate(180deg);
+      }
+
+      .gxu-lang-menu {
+        position: absolute;
+        bottom: calc(100% + 6px);
+        left: 50%;
+        min-width: 96px;
+        padding: 4px;
+        border-radius: 14px;
+        background: var(--gxu-surface);
+        border: 1px solid var(--gxu-border);
+        box-shadow: var(--gxu-shadow);
+        z-index: 2210;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        opacity: 0;
+        transform: translateX(-50%) translateY(4px) scale(0.97);
+        pointer-events: none;
+        transition: opacity 130ms ease, transform 140ms cubic-bezier(0.2, 0, 0, 1);
+      }
+
+      .gxu-lang-menu[data-open="true"] {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0) scale(1);
+        pointer-events: auto;
+      }
+
+      .gxu-lang-option {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        border: none;
+        border-radius: 10px;
+        background: transparent;
+        color: var(--gxu-text-primary);
+        font-family: var(--gxu-font);
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1.3;
+        padding: 6px 10px;
+        cursor: pointer;
+        text-align: left;
+        box-sizing: border-box;
+        transition: background-color 120ms ease, color 120ms ease;
+      }
+
+      .gxu-lang-option:hover {
+        background: var(--gxu-surface-hover);
+      }
+
+      .gxu-lang-option[data-selected="true"] {
+        background: var(--gxu-tonal-bg);
+        color: var(--gxu-tonal-text);
+      }
+
+      .gxu-lang-check {
+        flex: 0 0 auto;
+        opacity: 0;
+      }
+
+      .gxu-lang-option[data-selected="true"] .gxu-lang-check {
+        opacity: 1;
       }
 
       .gxu-pop-title-wrap {
@@ -2754,13 +2863,130 @@
     const popWkSub = h('span', { id: 'gxu-pop-wk-sub', textContent: uiText('Loading…', '加载中…') });
     const popWkRem = h('span', { id: 'gxu-pop-wk-rem', textContent: '' });
 
-    const languageSelect = h('select', { id: 'gxu-language-select', 'aria-label': uiText('Script language', '脚本语言'), style: 'color:inherit;background:transparent;border:1px solid currentColor;border-radius:6px;padding:3px' }, [
-      h('option', { value: 'auto', textContent: 'Auto' }),
-      h('option', { value: 'zh', textContent: '中文' }),
-      h('option', { value: 'en', textContent: 'EN' }),
-    ]);
+    const LANGUAGE_OPTIONS = [
+      { value: 'auto', label: 'Auto' },
+      { value: 'zh', label: '中文' },
+      { value: 'en', label: 'EN' },
+    ];
+    let currentLangValue = getLanguagePreference();
+    let languageMenuOpen = false;
+
+    const languageLabel = h('span', { className: 'gxu-lang-label', textContent: 'Auto' });
+    const languageChevron = svg(
+      'svg',
+      {
+        class: 'gxu-lang-chevron',
+        viewBox: '0 0 24 24',
+        width: '12',
+        height: '12',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '2.2',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+      },
+      [svg('polyline', { points: '6 9 12 15 18 9' })]
+    );
+    const languageSelect = h(
+      'button',
+      {
+        type: 'button',
+        className: 'gxu-lang-btn',
+        id: 'gxu-language-select',
+        'aria-label': uiText('Script language', '脚本语言'),
+        'aria-haspopup': 'listbox',
+        'aria-expanded': 'false',
+        'data-open': 'false',
+      },
+      [languageLabel, languageChevron]
+    );
+
+    const languageOptionEls = LANGUAGE_OPTIONS.map((opt) => {
+      const checkIcon = svg(
+        'svg',
+        {
+          class: 'gxu-lang-check',
+          viewBox: '0 0 24 24',
+          width: '13',
+          height: '13',
+          fill: 'none',
+          stroke: 'currentColor',
+          'stroke-width': '2.4',
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+        },
+        [svg('polyline', { points: '20 6 9 17 4 12' })]
+      );
+      return h(
+        'button',
+        {
+          type: 'button',
+          className: 'gxu-lang-option',
+          role: 'option',
+          'data-value': opt.value,
+          'data-selected': 'false',
+          'aria-selected': 'false',
+        },
+        [h('span', { textContent: opt.label }), checkIcon]
+      );
+    });
+    const languageMenu = h(
+      'div',
+      {
+        className: 'gxu-lang-menu',
+        id: 'gxu-language-menu',
+        role: 'listbox',
+        'data-open': 'false',
+      },
+      languageOptionEls
+    );
+    const languageWrap = h('div', { className: 'gxu-lang-wrap' }, [languageSelect, languageMenu]);
+
+    const syncLanguagePickerUI = (val) => {
+      const normalized = ['auto', 'zh', 'en'].includes(val) ? val : 'auto';
+      currentLangValue = normalized;
+      const matched = LANGUAGE_OPTIONS.find((o) => o.value === normalized) || LANGUAGE_OPTIONS[0];
+      languageLabel.textContent = matched.label;
+      languageSelect.setAttribute('data-value', normalized);
+      for (const optEl of languageOptionEls) {
+        const selected = optEl.getAttribute('data-value') === normalized ? 'true' : 'false';
+        optEl.setAttribute('data-selected', selected);
+        optEl.setAttribute('aria-selected', selected);
+      }
+    };
+    const setLanguageMenuOpen = (open) => {
+      languageMenuOpen = Boolean(open);
+      const flag = languageMenuOpen ? 'true' : 'false';
+      setAttrIfChanged(languageSelect, 'data-open', flag);
+      setAttrIfChanged(languageSelect, 'aria-expanded', flag);
+      setAttrIfChanged(languageMenu, 'data-open', flag);
+    };
+
+    Object.defineProperty(languageSelect, 'value', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        return currentLangValue;
+      },
+      set(next) {
+        syncLanguagePickerUI(next);
+      },
+    });
     languageSelect.value = getLanguagePreference();
     languageSelect.addEventListener('change', () => setLanguagePreference(languageSelect.value));
+    languageSelect.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setLanguageMenuOpen(!languageMenuOpen);
+    });
+    for (const optEl of languageOptionEls) {
+      optEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const nextVal = optEl.getAttribute('data-value') || 'auto';
+        setLanguageMenuOpen(false);
+        languageSelect.value = nextVal;
+        setLanguagePreference(nextVal);
+      });
+    }
 
     const popUpdated = h('span', { id: 'gxu-pop-updated', textContent: uiText('Syncing…', '同步中…') });
     const workspaceModePill = h('span', {
@@ -2811,13 +3037,17 @@
       ]),
       h('div', { className: 'gxu-pop-footer' }, [
         popUpdated,
-        languageSelect,
+        languageWrap,
         autoHighBtn,
       ]),
     ]);
 
     uiRefs = {
       languageSelect,
+      languageMenu,
+      languageWrap,
+      setLanguageMenuOpen,
+      isLanguageMenuOpen: () => languageMenuOpen,
       mini5hFill,
       mini5hVal,
       miniWkFill,
@@ -2861,7 +3091,12 @@
       }
     });
 
-    popoverEl.addEventListener('pointerdown', swallowPress);
+    popoverEl.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (languageMenuOpen && !languageWrap.contains?.(e?.target)) {
+        setLanguageMenuOpen(false);
+      }
+    });
     popoverEl.addEventListener('mousedown', swallowPress);
     popoverEl.addEventListener('click', swallowPress);
 
@@ -2908,6 +3143,10 @@
     };
     document.addEventListener('pointerdown', closeOnOutsidePress, true);
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && languageMenuOpen) {
+        setLanguageMenuOpen(false);
+        return;
+      }
       if (e.key === 'Escape' && popoverOpen) {
         togglePopover(false);
       }
@@ -2929,20 +3168,34 @@
     setAttrIfChanged(uiRefs.refreshBtn, 'data-spinning', flag);
   }
 
+  function getViewportSize() {
+    return {
+      width: document.documentElement?.clientWidth || window.innerWidth || 1280,
+      height: document.documentElement?.clientHeight || window.innerHeight || 800,
+    };
+  }
+
   function positionPopover() {
     if (!badgeEl || !popoverEl || !popoverOpen) return;
     const rect = badgeEl.getBoundingClientRect();
+    const { width: viewportW, height: viewportH } = getViewportSize();
     const popW = 272;
     const popH = popoverEl.offsetHeight || 205;
-    const left = Math.round(Math.max(12, Math.min(rect.left, window.innerWidth - popW - 12)));
-    let top = Math.round(rect.top - popH - 10);
-    if (top < 12) {
-      top = Math.round(Math.min(window.innerHeight - popH - 12, rect.bottom + 10));
-    }
+    const left = Math.round(Math.max(12, Math.min(rect.left, viewportW - popW - 12)));
     const leftPx = `${left}px`;
-    const topPx = `${top}px`;
     if (popoverEl.style.left !== leftPx) popoverEl.style.left = leftPx;
-    if (popoverEl.style.top !== topPx) popoverEl.style.top = topPx;
+
+    const preferAboveBottom = Math.round(viewportH - rect.top + 10);
+    if (viewportH - preferAboveBottom - popH >= 12) {
+      const bottomPx = `${preferAboveBottom}px`;
+      if (popoverEl.style.bottom !== bottomPx) popoverEl.style.bottom = bottomPx;
+      if (popoverEl.style.top !== 'auto') popoverEl.style.top = 'auto';
+    } else {
+      const top = Math.round(Math.max(12, Math.min(viewportH - popH - 12, rect.bottom + 10)));
+      const topPx = `${top}px`;
+      if (popoverEl.style.top !== topPx) popoverEl.style.top = topPx;
+      if (popoverEl.style.bottom !== 'auto') popoverEl.style.bottom = 'auto';
+    }
   }
 
   function togglePopover(force) {
@@ -2959,6 +3212,8 @@
       renderQuotaUI();
       positionPopover();
       refreshQuota({ force: false });
+    } else {
+      uiRefs.setLanguageMenuOpen?.(false);
     }
   }
 
@@ -3046,7 +3301,7 @@
     return best || fallbackIconBtn;
   }
 
-  let lastBadgeLayout = { hidden: true, left: -9999, top: -9999, width: -9999 };
+  let lastBadgeLayout = { hidden: true, left: -9999, bottom: -9999, width: -9999 };
 
   function hideQuotaBadge() {
     if (!badgeEl) return;
@@ -3202,9 +3457,11 @@
       gearIconRect && gearIconRect.width > 0 && gearIconRect.left >= gearRect.left && gearIconRect.right <= gearRect.right
         ? gearIconRect.left
         : gearRect.left;
+    const { height: viewportH } = getViewportSize();
     const centeredLeft = Math.round(profileRight + (gearVisualLeft - profileRight - badgeWidth) / 2);
     const left = Math.min(maxLeft, Math.max(Math.max(72, minLeft), centeredLeft));
     const top = Math.round(gearRect.top + gearRect.height / 2 - 17);
+    const bottom = Math.round(Math.max(4, viewportH - (top + 34)));
 
     // 1px hysteresis prevents subpixel layout jitter and avoids unnecessary style mutations while hovered
     if (lastBadgeLayout.hidden || badgeEl.hasAttribute('data-hidden')) {
@@ -3219,9 +3476,10 @@
       badgeEl.style.left = `${left}px`;
       lastBadgeLayout.left = left;
     }
-    if (Math.abs(top - lastBadgeLayout.top) > 1) {
-      badgeEl.style.top = `${top}px`;
-      lastBadgeLayout.top = top;
+    if (Math.abs(bottom - lastBadgeLayout.bottom) > 1 || badgeEl.style.top !== 'auto') {
+      badgeEl.style.bottom = `${bottom}px`;
+      badgeEl.style.top = 'auto';
+      lastBadgeLayout.bottom = bottom;
     }
     badgeEl._rect = { left, top, right: left + badgeWidth, bottom: top + 34, width: badgeWidth, height: 34 };
   }
@@ -9880,12 +10138,34 @@
       true
     );
 
-    window.addEventListener('resize', () => {
+    let viewportSettleTimer = null;
+    const syncViewportGeometry = () => {
       updateTimelinePosition();
       mountQuotaWidget();
       mountProjectsSection();
       if (popoverOpen) positionPopover();
-    });
+    };
+    const handleViewportResize = () => {
+      syncViewportGeometry();
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(syncViewportGeometry);
+      }
+      if (viewportSettleTimer) clearTimeout(viewportSettleTimer);
+      viewportSettleTimer = setTimeout(() => {
+        viewportSettleTimer = null;
+        syncViewportGeometry();
+      }, 180);
+    };
+    window.addEventListener('resize', handleViewportResize);
+    window.visualViewport?.addEventListener?.('resize', handleViewportResize);
+    if (typeof ResizeObserver === 'function' && document.documentElement) {
+      try {
+        const viewportRo = new ResizeObserver(handleViewportResize);
+        viewportRo.observe(document.documentElement);
+      } catch {
+        // Ignore
+      }
+    }
 
     window.addEventListener('popstate', scheduleUISync);
 
