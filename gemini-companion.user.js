@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.19
+// @version      2.2.20
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -11,6 +11,7 @@
 // @match        https://gemini.google.com/*
 // @run-at       document-idle
 // @grant        GM_xmlhttpRequest
+// @grant        unsafeWindow
 // @connect      *
 // ==/UserScript==
 
@@ -547,6 +548,8 @@
     return accountIndex && accountIndex !== '0' ? `/u/${accountIndex}` : '';
   }
 
+  let cachedScriptAccountEmail = null;
+
   function getAccountEmail() {
     try {
       const wiz = (typeof unsafeWindow !== 'undefined' && unsafeWindow?.WIZ_global_data) || window.WIZ_global_data;
@@ -555,9 +558,24 @@
     } catch {
       // Ignore WIZ inspection errors
     }
+    if (cachedScriptAccountEmail) return cachedScriptAccountEmail;
+    try {
+      const scripts = Array.from(document.scripts || document.querySelectorAll?.('script') || []);
+      for (const sc of scripts) {
+        const text = sc?.textContent || '';
+        if (!text || !text.includes('oPEP7c')) continue;
+        const m = text.match(/["']oPEP7c["']\s*:\s*["']([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})["']/);
+        if (m?.[1]) {
+          cachedScriptAccountEmail = m[1].trim().toLowerCase();
+          return cachedScriptAccountEmail;
+        }
+      }
+    } catch {
+      // Ignore script tag inspection errors
+    }
     try {
       const acctEl = document.querySelector?.(
-        'a[aria-label*="Google Account"], button[aria-label*="Google Account"], a[aria-label*="Google 账号"], button[aria-label*="Google 账号"], a[aria-label*="Google 帳戶"], button[aria-label*="Google 帳戶"]'
+        'a[aria-label*="Google Account"], button[aria-label*="Google Account"], a[aria-label*="Google 账号"], button[aria-label*="Google 账号"], a[aria-label*="Google 帳戶"], button[aria-label*="Google 帳戶"], a[aria-label*="@"], button[aria-label*="@"]'
       );
       const label = acctEl?.getAttribute?.('aria-label') || '';
       const match = label.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
@@ -5759,17 +5777,7 @@
 
   function loadProjectState(accountOverride) {
     const acct = getProjectAccountKey(accountOverride);
-    let raw = safeGetStorage(STORAGE_KEYS.projectsPrefix + acct);
-    if (!raw && acct.startsWith('acct_')) {
-      const legacyIdx = getAccountIndex();
-      const migratedMarkerKey = `${STORAGE_KEYS.projectsPrefix}migrated_${legacyIdx}`;
-      const legacyRaw = safeGetStorage(STORAGE_KEYS.projectsPrefix + legacyIdx);
-      if (legacyRaw && !safeGetStorage(migratedMarkerKey)) {
-        raw = legacyRaw;
-        safeSetStorage(STORAGE_KEYS.projectsPrefix + acct, legacyRaw);
-        safeSetStorage(migratedMarkerKey, acct);
-      }
-    }
+    const raw = safeGetStorage(STORAGE_KEYS.projectsPrefix + acct);
     let parsed = null;
     if (raw) {
       try {
@@ -5832,7 +5840,7 @@
     const rawPath = String(cfg?.path || 'gemini-projects.json').trim().replace(/^\/+/, '') || 'gemini-projects.json';
     if (!base) return '';
     const slug = sanitizeEmailSlug(accountEmail);
-    if (!slug) return `${base}/${rawPath}`;
+    if (!slug) return '';
     const dotIdx = rawPath.lastIndexOf('.');
     const finalPath = dotIdx > 0
       ? `${rawPath.slice(0, dotIdx)}.${slug}${rawPath.slice(dotIdx)}`
@@ -5881,6 +5889,9 @@
   async function syncProjectsWithWebDav({ silent = false } = {}) {
     if (webdavSyncInFlight) return { ok: false, message: uiText('Sync already in progress', '同步正在进行中') };
     const cfg = loadWebDavConfig();
+    if (!getAccountEmail()) {
+      return { ok: false, message: uiText('Account email not detected; skipping WebDAV sync', '未检测到当前账号邮箱，已跳过 WebDAV 同步') };
+    }
     const targetUrl = buildWebDavFileUrl(cfg);
     if (!targetUrl) return { ok: false, message: uiText('WebDAV URL is empty', 'WebDAV 地址为空') };
 

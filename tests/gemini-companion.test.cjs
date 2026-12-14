@@ -499,12 +499,14 @@ function createMiniDOM({
   return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.19 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.20 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.19/);
-  assert.match(metaSource, /@version\s+2\.2\.19/);
+  assert.match(scriptSource, /@version\s+2\.2\.20/);
+  assert.match(metaSource, /@version\s+2\.2\.20/);
+  assert.match(scriptSource, /@grant\s+unsafeWindow/);
+  assert.match(metaSource, /@grant\s+unsafeWindow/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
   assert.doesNotMatch(scriptSource, /loadCachedQuota\([^)]*\);\s*loadProjectState\([^)]+\)/);
   assert.doesNotMatch(scriptSource, /\.innerHTML\s*=/);
@@ -3159,4 +3161,44 @@ test('v2.2.19 merges safe native Chinese UI translation and quick prompt presets
   assert.equal(saved[0].label, 'Strict');
   assert.equal(saved[0].text, 'Verify every step.');
   assert.equal(saved[1].text, 'Short standalone prompt');
+});
+
+test('v2.2.20 detects email from inline WIZ_global_data script without unsafeWindow, blocks un-scoped WebDAV URL, and never migrates legacy URL-index state across accounts', async () => {
+  const storage = new Map();
+  // Seed legacy index-keyed state from Account A (Adam) at /u/0
+  storage.set('gxu_ut_projects_v1_0', JSON.stringify({
+    version: 1,
+    collapsed: false,
+    projects: [{ id: 'p_adam', name: 'Android', icon: 'android', chats: [{ id: 'c_adam', title: 'Adam Chat' }] }],
+  }));
+  storage.set('gxu_ut_webdav_cfg_v1', JSON.stringify({
+    enabled: true,
+    url: 'https://webdav.example.com/dav/',
+    path: 'gemini-projects.json',
+    autoSync: true,
+  }));
+
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/0/app', storage });
+
+  // Without any email detected, WebDAV MUST NOT fall back to shared gemini-projects.json
+  assert.equal(env.hookApi.buildWebDavFileUrl({ url: 'https://webdav.example.com/dav/', path: 'gemini-projects.json' }, ''), '');
+  const skipped = await env.hookApi.syncProjectsWithWebDav({ silent: true });
+  assert.equal(skipped.ok, false, 'skips WebDAV sync when account email is unknown');
+
+  // Inject inline <script> containing WIZ_global_data.oPEP7c for Account B (Joel) — works even without unsafeWindow
+  const inlineScript = env.document.createElement('script');
+  inlineScript.textContent = 'window.WIZ_global_data = {"oPEP7c":"Joel@Gmail.com","foo":"bar"};';
+  env.document.body.appendChild(inlineScript);
+
+  assert.equal(env.hookApi.getAccountEmail(), 'joel@gmail.com', 'extracts email from inline WIZ_global_data script');
+  assert.equal(env.hookApi.getProjectAccountKey(), 'acct_joel@gmail.com');
+
+  // Loading Joel's project state MUST NOT inherit Adam's legacy gxu_ut_projects_v1_0 data
+  const joelState = env.hookApi.loadProjectState();
+  assert.equal(joelState.projects.length, 0, 'new email account starts clean without inheriting legacy /u/0 projects');
+  assert.equal(
+    env.hookApi.buildWebDavFileUrl({ url: 'https://webdav.example.com/dav/', path: 'gemini-projects.json' }),
+    'https://webdav.example.com/dav/gemini-projects.joel_gmail.com.json',
+    'scopes WebDAV file strictly to detected email'
+  );
 });
