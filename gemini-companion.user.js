@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.23
+// @version      2.2.24
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -9855,12 +9855,7 @@
     setTimeout(() => textarea.focus?.(), 20);
   }
 
-  const DEFAULT_QUICK_PROMPT_PRESETS = [
-    {
-      label: '深度推演核验',
-      text: '不要走捷径或给概括版。每一步均做最深层次推演, 主动找反例与边界漏洞, 逐项核验无误后再输出完整结论。',
-    },
-  ];
+  const DEFAULT_QUICK_PROMPT_PRESETS = [];
 
   function makeQuickPromptPreset(label, text) {
     if (typeof text !== 'string' || !text.trim()) return null;
@@ -9975,7 +9970,7 @@
       projectModalBackdropEl.setAttribute('data-open', 'false');
       quickMentionBtnEl?.focus();
     };
-    const reset = h('button', { type: 'button', className: 'gxu-modal-btn', textContent: uiText('Reset defaults', '恢复默认') });
+    const reset = h('button', { type: 'button', className: 'gxu-modal-btn', textContent: uiText('Clear', '清空') });
     reset.addEventListener('click', () => {
       fill(DEFAULT_QUICK_PROMPT_PRESETS);
       textarea.focus();

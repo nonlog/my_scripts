@@ -499,12 +499,12 @@ function createMiniDOM({
   return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.21 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.24 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.21/);
-  assert.match(metaSource, /@version\s+2\.2\.21/);
+  assert.match(scriptSource, /@version\s+2\.2\.24/);
+  assert.match(metaSource, /@version\s+2\.2\.24/);
   assert.match(scriptSource, /@grant\s+unsafeWindow/);
   assert.match(metaSource, /@grant\s+unsafeWindow/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
@@ -2200,8 +2200,8 @@ test('v2.1.0 mounts quick @ connector button, inserts native chips with dedup, a
   assert.ok(menu);
   assert.equal(menu.getAttribute('data-open'), 'true');
   assert.equal(menu.querySelectorAll('.gxu-fm-item[data-preset-id]').length, 3, '3 connector presets');
-  assert.equal(menu.querySelectorAll('.gxu-fm-item[aria-keyshortcuts]').length, 1, '1 default quick prompt preset');
-  assert.equal(menu.querySelectorAll('.gxu-fm-item').length, 6, '3 connector presets + Customize presets + 1 quick prompt + Customize prompts');
+  assert.equal(menu.querySelectorAll('.gxu-fm-item[aria-keyshortcuts]').length, 0, '0 default quick prompt presets');
+  assert.equal(menu.querySelectorAll('.gxu-fm-item').length, 5, '3 connector presets + Customize presets + Customize prompts');
 
   // Dual preset inserts both chips cleanly
   const res1 = await env.hookApi.insertQuickMentionTools(['Executor', 'Gemini Dev']);
@@ -3153,7 +3153,7 @@ test('v2.2.19 merges safe native Chinese UI translation and quick prompt presets
 
   // Quick prompt presets parsing + persistence
   const defaults = env.hookApi.loadQuickPromptPresets();
-  assert.ok(defaults.length >= 1 && defaults[0].text.length > 0, 'ships default quick prompt preset');
+  assert.equal(defaults.length, 0, 'ships no pre-populated default quick prompt presets');
   const parsed = env.hookApi.parseQuickPromptPresetsText('Strict | Verify every step.\nShort standalone prompt');
   env.storage.set('gxu_ut_quick_prompt_presets_v1', JSON.stringify(parsed));
   const saved = env.hookApi.loadQuickPromptPresets();
