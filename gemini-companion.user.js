@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.21
+// @version      2.2.22
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -2450,6 +2450,52 @@
       .gxu-modal-input:focus {
         border-color: var(--gxu-accent-5h);
         box-shadow: 0 0 0 1px var(--gxu-accent-5h);
+      }
+
+      .gxu-modal-input-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .gxu-modal-input-row .gxu-modal-input {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .gxu-modal-icon-trigger {
+        width: 44px;
+        height: 44px;
+        flex: 0 0 44px;
+        border-radius: 12px;
+        border: 1px solid var(--gxu-border);
+        background: var(--gxu-hover);
+        color: var(--gxu-text-primary);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+      }
+
+      .gxu-modal-icon-trigger:hover {
+        border-color: var(--gxu-accent-5h);
+      }
+
+      .gxu-modal-icon-trigger[data-open="true"] {
+        border-color: var(--gxu-accent-5h);
+        background: var(--gxu-active-bg);
+        color: var(--gxu-accent-5h);
+      }
+
+      .gxu-modal-icon-drawer {
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .gxu-modal-icon-drawer[data-open="true"] {
+        display: flex;
       }
 
       .gxu-modal-icon-caption {
@@ -6936,20 +6982,47 @@
     });
     input.value = project?.name || '';
 
+    let iconDrawerOpen = false;
     const initialDef = PROJECT_ICON_MAP.get(selectedIcon) || PROJECT_ICONS[0];
+    const iconTriggerBtn = h('button', {
+      type: 'button',
+      className: 'gxu-modal-icon-trigger',
+      'data-open': 'false',
+      title: uiText(`Choose icon (${initialDef.label})`, `选择图标（${initialDef.label}）`),
+      'aria-label': uiText('Choose icon', '选择图标'),
+    }, [makeProjectIconSvg(selectedIcon, 'currentColor', 20)]);
+
     const iconCaptionEl = h('div', {
       className: 'gxu-modal-icon-caption',
       textContent: uiText(`Icon · ${initialDef.label}`, `图标 · ${initialDef.label}`),
     });
 
+    const iconDrawerEl = h('div', {
+      className: 'gxu-modal-icon-drawer',
+      'data-open': 'false',
+    });
+
+    const setIconDrawerOpen = (open) => {
+      iconDrawerOpen = Boolean(open);
+      iconTriggerBtn.setAttribute('data-open', iconDrawerOpen ? 'true' : 'false');
+      iconDrawerEl.setAttribute('data-open', iconDrawerOpen ? 'true' : 'false');
+    };
+
     const iconSwatches = [];
     const renderIconSwatches = () => {
       const def = PROJECT_ICON_MAP.get(selectedIcon) || PROJECT_ICONS[0];
       iconCaptionEl.textContent = uiText(`Icon · ${def.label}`, `图标 · ${def.label}`);
+      iconTriggerBtn.title = uiText(`Choose icon (${def.label})`, `选择图标（${def.label}）`);
+      clearChildren(iconTriggerBtn);
+      iconTriggerBtn.appendChild(makeProjectIconSvg(selectedIcon, 'currentColor', 20));
       for (const entry of iconSwatches) {
         entry.btn.setAttribute('data-selected', entry.key === selectedIcon ? 'true' : 'false');
       }
     };
+
+    iconTriggerBtn.addEventListener('click', () => {
+      setIconDrawerOpen(!iconDrawerOpen);
+    });
 
     for (const ic of PROJECT_ICONS) {
       const btn = h('button', {
@@ -6963,9 +7036,14 @@
       btn.addEventListener('click', () => {
         selectedIcon = ic.key;
         renderIconSwatches();
+        setIconDrawerOpen(false);
+        input.focus?.();
       });
       iconSwatches.push({ key: ic.key, btn });
     }
+
+    iconDrawerEl.appendChild(iconCaptionEl);
+    iconDrawerEl.appendChild(h('div', { className: 'gxu-modal-icons' }, iconSwatches.map((x) => x.btn)));
 
     const closeModal = () => {
       projectModalBackdropEl.setAttribute('data-open', 'false');
@@ -7009,11 +7087,12 @@
     });
     saveBtn.addEventListener('click', submit);
 
+    const inputRow = h('div', { className: 'gxu-modal-input-row' }, [iconTriggerBtn, input]);
+
     const card = h('div', { className: 'gxu-modal-card', role: 'dialog', 'aria-modal': 'true' }, [
       h('div', { className: 'gxu-modal-title', textContent: titleText }),
-      input,
-      iconCaptionEl,
-      h('div', { className: 'gxu-modal-icons' }, iconSwatches.map((x) => x.btn)),
+      inputRow,
+      iconDrawerEl,
       h('div', { className: 'gxu-modal-actions' }, [cancelBtn, saveBtn]),
     ]);
     card.addEventListener('pointerdown', (e) => e.stopPropagation());
