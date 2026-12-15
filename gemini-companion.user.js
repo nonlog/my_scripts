@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.22
+// @version      2.2.23
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -5607,7 +5607,6 @@
   let projectsSectionEl = null;
   let projectsListEl = null;
   let projectsChevronEl = null;
-  let projectsAddCurrentBtn = null;
   let projectPickerEl = null;
   let projectActionsMenuEl = null;
   let projectModalBackdropEl = null;
@@ -7450,25 +7449,6 @@
       renderProjectsSection(true);
     });
 
-    projectsAddCurrentBtn = h(
-      'button',
-      {
-        type: 'button',
-        className: 'gxu-proj-icon-btn',
-        id: 'gxu-proj-add-current-btn',
-        title: uiText('Add current conversation to a Project', '将当前对话添加到项目'),
-        'data-hidden': 'true',
-      },
-      [makeProjectIconSvg('folder', 'currentColor', 18)]
-    );
-    projectsAddCurrentBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const current = getCurrentConversationInfo();
-      if (current) {
-        openProjectPickerForConversation(current, projectsAddCurrentBtn.getBoundingClientRect?.());
-      }
-    });
-
     const menuHeaderBtn = h(
       'button',
       {
@@ -7497,7 +7477,6 @@
         h('div', { className: 'gxu-proj-header' }, [
           titleBtn,
           h('div', { className: 'gxu-proj-header-actions' }, [
-            projectsAddCurrentBtn,
             menuHeaderBtn,
           ]),
         ]),
@@ -8093,16 +8072,6 @@
     const orderedItemsByProjId = new Map();
     for (const proj of state.projects) {
       orderedItemsByProjId.set(proj.id, sortProjectItems(proj.items));
-    }
-
-    if (projectsAddCurrentBtn) {
-      setAttrIfChanged(projectsAddCurrentBtn, 'data-hidden', activeConvId ? 'false' : 'true');
-      setAttrIfChanged(projectsAddCurrentBtn, 'data-active', activeProj ? 'true' : 'false');
-      setAttrIfChanged(
-        projectsAddCurrentBtn,
-        'title',
-        activeProj ? uiText(`In project: ${activeProj.name} (click to move/remove)`, `所在项目：${activeProj.name}（点击移动或移除）`) : uiText('Add current conversation to a Project', '将当前对话添加到项目')
-      );
     }
 
     const renderSig = JSON.stringify({
