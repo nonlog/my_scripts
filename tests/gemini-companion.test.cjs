@@ -3259,4 +3259,8 @@ test('AI Auto-Rename defaults to gemini-flash-lite-latest, detects first-prompt 
 
   // Sanitization strips quotes, prefixes, think tags, and trailing punctuation
   assert.equal(api.sanitizeGeneratedTitle('<think>ok</think>\n标题：「OnePlus 12 无线 ADB 排查。」'), 'OnePlus 12 无线 ADB 排查');
+
+  // Icon key for AI Auto-Rename must be valid 'sparkle' (never fallback to 'folder')
+  assert.equal(api.resolveProjectIconKey('sparkle'), 'sparkle');
+  assert.doesNotMatch(scriptSource, /makeProjectIconSvg\(\s*['"]spark['"]/);
 });

@@ -7958,7 +7958,7 @@
 
     const autoRenameOn = hasValidAutoRenameConfig();
     const autoRenameBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
-      makeProjectIconSvg('spark', 'currentColor', 20),
+      makeProjectIconSvg('sparkle', 'currentColor', 20),
       h('span', { className: 'gxu-fm-label', textContent: uiText('AI Auto-Rename…', 'AI 自动重命名…') }),
       autoRenameOn ? h('span', { className: 'gxu-fm-check' }, [makeLumiUiSvg('check', 18)]) : null,
     ]);
@@ -9758,7 +9758,7 @@
         const aiRenameItem = buildNativeProjectMenuRow(
           'gxu-menu-ai-rename',
           uiText('AI Rename', 'AI 重命名'),
-          makeProjectIconSvg('spark', 'currentColor', 16),
+          makeProjectIconSvg('sparkle', 'currentColor', 16),
           { templateItem }
         );
         aiRenameItem.addEventListener('mouseenter', () => scheduleProjectSubmenuClose(80));
