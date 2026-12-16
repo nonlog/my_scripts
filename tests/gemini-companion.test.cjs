@@ -499,12 +499,12 @@ function createMiniDOM({
   return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.24 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.25 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.24/);
-  assert.match(metaSource, /@version\s+2\.2\.24/);
+  assert.match(scriptSource, /@version\s+2\.2\.25/);
+  assert.match(metaSource, /@version\s+2\.2\.25/);
   assert.match(scriptSource, /@grant\s+unsafeWindow/);
   assert.match(metaSource, /@grant\s+unsafeWindow/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
@@ -3201,4 +3201,62 @@ test('v2.2.20 detects email from inline WIZ_global_data script without unsafeWin
     'https://webdav.example.com/dav/gemini-projects.joel_gmail.com.json',
     'scopes WebDAV file strictly to detected email'
   );
+});
+
+test('AI Auto-Rename defaults to gemini-flash-lite-latest, detects first-prompt titles, and resolves Gemini/OpenAI endpoints', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/0/app/conv123' });
+  const api = env.hookApi;
+
+  assert.equal(api.DEFAULT_AUTO_RENAME_MODEL, 'gemini-flash-lite-latest');
+  const defCfg = api.loadAutoRenameConfig();
+  assert.equal(defCfg.enabled, false);
+  assert.equal(defCfg.model, 'gemini-flash-lite-latest');
+  assert.equal(api.hasValidAutoRenameConfig(defCfg), false);
+
+  const saved = api.saveAutoRenameConfig({ enabled: true, apiUrl: '', apiKey: 'AIza-test-key', model: '' });
+  assert.equal(saved.model, 'gemini-flash-lite-latest');
+  assert.equal(api.hasValidAutoRenameConfig(saved), true);
+
+  // Endpoint resolution: empty URL -> native Gemini REST
+  const epGemini = api.resolveAutoRenameEndpoint({ apiUrl: '', apiKey: 'AIza-key', model: 'gemini-flash-lite-latest' });
+  assert.equal(epGemini.mode, 'gemini');
+  assert.equal(
+    epGemini.url,
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=AIza-key'
+  );
+
+  // Endpoint resolution: custom proxy -> OpenAI-compatible chat completions
+  const epOpenAi = api.resolveAutoRenameEndpoint({ apiUrl: 'https://api.example.com/v1', apiKey: 'sk-123', model: 'gemini-flash-lite-latest' });
+  assert.equal(epOpenAi.mode, 'openai');
+  assert.equal(epOpenAi.url, 'https://api.example.com/v1/chat/completions');
+
+  // Detection: first prompt copied verbatim or truncated -> true
+  assert.equal(
+    api.shouldAutoRenameTitle(
+      '会话压缩摘要（ColorOSNative）1. 仓...',
+      '会话压缩摘要（ColorOSNative）1. 仓库路径与当前提交状态'
+    ),
+    true
+  );
+  assert.equal(
+    api.shouldAutoRenameTitle(
+      '帮我排查 OnePlus 12 连接超时',
+      '@Executor @Gemini Dev 帮我排查 OnePlus 12 连接超时的问题'
+    ),
+    true
+  );
+  assert.equal(api.shouldAutoRenameTitle('New chat', '帮我写一个脚本'), true);
+  assert.equal(api.shouldAutoRenameTitle('@Executor 检查一下日志', '检查一下日志'), true);
+
+  // Detection: real AI-summarized title -> false
+  assert.equal(
+    api.shouldAutoRenameTitle(
+      'Gemini Companion 自动重命名方案',
+      '对，我遇到的全是首 prompt 作为标题，那我就选 ai 方案吧，默认模型 id 使用 gemini-flash-lite-latest'
+    ),
+    false
+  );
+
+  // Sanitization strips quotes, prefixes, think tags, and trailing punctuation
+  assert.equal(api.sanitizeGeneratedTitle('<think>ok</think>\n标题：「OnePlus 12 无线 ADB 排查。」'), 'OnePlus 12 无线 ADB 排查');
 });

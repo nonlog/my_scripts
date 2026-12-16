@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.24
-// @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
+// @version      2.2.25
+// @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), AI Auto-Rename (default gemini-flash-lite-latest), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
 // @supportURL   https://github.com/nonlog/my_scripts/issues
@@ -114,6 +114,8 @@
     quickMentionPresets: 'gxu_ut_quick_mention_presets_v1',
     quickPromptPresets: 'gxu_ut_quick_prompt_presets_v1',
     webdav: 'gxu_ut_webdav_cfg_v1',
+    autoRename: 'gxu_ut_auto_rename_cfg_v1',
+    autoRenamedIds: 'gxu_ut_auto_renamed_ids_v1',
     cachePrefix: 'gxu_ut_quota_cache_v1_',
     bookmarksPrefix: 'gxu_ut_bookmarks_v1_',
     projectsPrefix: 'gxu_ut_projects_v1_',
@@ -2193,6 +2195,17 @@
 
       .gxu-webdav-status[data-error="true"] {
         color: var(--gxu-accent-high);
+      }
+
+      /* Stealth hide native menu/dialog overlays during automated AI rename */
+      html.gxu-autorename-stealth .cdk-overlay-container,
+      html.gxu-autorename-stealth [data-base-ui-portal],
+      html.gxu-autorename-stealth [role="dialog"],
+      html.gxu-autorename-stealth [role="menu"],
+      html.gxu-autorename-stealth .mat-mdc-menu-panel,
+      html.gxu-autorename-stealth .mat-mdc-dialog-container {
+        opacity: 0 !important;
+        pointer-events: none !important;
       }
 
       /* Injected Native 3-Dot Conversation Menu Items:
@@ -5880,6 +5893,465 @@
     safeSetStorage(STORAGE_KEYS.webdav, JSON.stringify(cfg));
   }
 
+  // ---------------------------------------------------------------------------
+  // AI Auto-Rename (fixes Gemini failed auto-title when first prompt is used)
+  // ---------------------------------------------------------------------------
+
+  const DEFAULT_AUTO_RENAME_MODEL = 'gemini-flash-lite-latest';
+  const DEFAULT_GEMINI_API_BASE = 'https://generativelanguage.googleapis.com';
+  let autoRenameInFlight = false;
+  let autoRenameCheckTimer = null;
+  const autoRenamedSessionIds = new Set();
+
+  function loadAutoRenameConfig() {
+    try {
+      const raw = safeGetStorage(STORAGE_KEYS.autoRename);
+      if (!raw) {
+        return { enabled: false, apiUrl: '', apiKey: '', model: DEFAULT_AUTO_RENAME_MODEL };
+      }
+      const parsed = JSON.parse(raw);
+      return {
+        enabled: Boolean(parsed?.enabled),
+        apiUrl: String(parsed?.apiUrl || '').trim(),
+        apiKey: String(parsed?.apiKey || '').trim(),
+        model: String(parsed?.model || DEFAULT_AUTO_RENAME_MODEL).trim() || DEFAULT_AUTO_RENAME_MODEL,
+      };
+    } catch {
+      return { enabled: false, apiUrl: '', apiKey: '', model: DEFAULT_AUTO_RENAME_MODEL };
+    }
+  }
+
+  function saveAutoRenameConfig(cfg) {
+    const clean = {
+      enabled: Boolean(cfg?.enabled),
+      apiUrl: String(cfg?.apiUrl || '').trim(),
+      apiKey: String(cfg?.apiKey || '').trim(),
+      model: String(cfg?.model || DEFAULT_AUTO_RENAME_MODEL).trim() || DEFAULT_AUTO_RENAME_MODEL,
+    };
+    safeSetStorage(STORAGE_KEYS.autoRename, JSON.stringify(clean));
+    return clean;
+  }
+
+  function hasValidAutoRenameConfig(cfg = loadAutoRenameConfig()) {
+    return Boolean(cfg && cfg.enabled && String(cfg.apiKey || '').trim());
+  }
+
+  function loadPersistedAutoRenamedIds() {
+    try {
+      const raw = safeGetStorage(STORAGE_KEYS.autoRenamedIds);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function hasAutoRenameAttempted(convId) {
+    const id = normalizeConversationId(convId);
+    if (!id) return true;
+    if (autoRenamedSessionIds.has(id)) return true;
+    const map = loadPersistedAutoRenamedIds();
+    return Boolean(map[id]);
+  }
+
+  function markAutoRenameAttempted(convId, status = 'done') {
+    const id = normalizeConversationId(convId);
+    if (!id) return;
+    autoRenamedSessionIds.add(id);
+    try {
+      const map = loadPersistedAutoRenamedIds();
+      map[id] = { at: Date.now(), status };
+      const keys = Object.keys(map);
+      if (keys.length > 300) {
+        keys
+          .sort((a, b) => (Number(map[a]?.at) || 0) - (Number(map[b]?.at) || 0))
+          .slice(0, keys.length - 300)
+          .forEach((k) => delete map[k]);
+      }
+      safeSetStorage(STORAGE_KEYS.autoRenamedIds, JSON.stringify(map));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  function normalizeTitleCompareText(raw) {
+    return String(raw || '')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function stripLeadingMentions(raw) {
+    return normalizeTitleCompareText(raw)
+      .replace(/^(?:@(?:Executor|Gemini\s+Dev|[A-Za-z0-9_.-]+)\s*)+/i, '')
+      .trim();
+  }
+
+  function compactCompareChars(raw) {
+    return normalizeTitleCompareText(raw)
+      .replace(/(?:\.\.\.|…)+$/g, '')
+      .replace(/[\s\p{P}\p{S}]+/gu, '')
+      .toLowerCase();
+  }
+
+  function shouldAutoRenameTitle(title, firstPrompt) {
+    const cleanPrompt = normalizeTitleCompareText(firstPrompt);
+    if (cleanPrompt.length < 4) return false;
+
+    const cleanTitle = normalizeTitleCompareText(title);
+    if (!cleanTitle) return true;
+
+    // Generic / placeholder titles
+    if (/^(?:new chat|untitled|untitled chat|gemini|google gemini|gemini conversation|新对话|未命名对话|未命名|chat\s+[a-f0-9]{4,}|对话\s+[a-f0-9]{4,})$/i.test(cleanTitle)) {
+      return true;
+    }
+
+    // Raw mention tags or URLs leaked into title
+    if (/(?:^|\s)@(?:Executor|Gemini\s+Dev)\b/i.test(cleanTitle) || /https?:\/\//i.test(cleanTitle)) {
+      return true;
+    }
+
+    const titleStripped = cleanTitle.replace(/(?:\.\.\.|…)+$/g, '').trim();
+    const titleCompact = compactCompareChars(titleStripped);
+    const promptCompact = compactCompareChars(cleanPrompt);
+    const promptNoMentionCompact = compactCompareChars(stripLeadingMentions(cleanPrompt));
+
+    if (titleCompact.length < 4) return false;
+
+    const candidates = [promptCompact, promptNoMentionCompact].filter((c) => c.length >= 4);
+    for (const cand of candidates) {
+      // Direct prefix match: Gemini copied the start of the first prompt verbatim
+      if (cand.startsWith(titleCompact) && (titleCompact.length >= 6 || titleCompact === cand)) {
+        return true;
+      }
+      // Title contains the entire short/medium first prompt verbatim
+      if (titleCompact.startsWith(cand) && cand.length >= 8) {
+        return true;
+      }
+      // Truncated title with ellipsis sharing the first 12+ chars of the prompt
+      if (/(?:\.\.\.|…)$/.test(cleanTitle) && titleCompact.length >= 10) {
+        const prefixLen = Math.min(12, titleCompact.length, cand.length);
+        if (cand.slice(0, prefixLen) === titleCompact.slice(0, prefixLen)) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  function resolveAutoRenameEndpoint(cfg) {
+    const model = String(cfg?.model || DEFAULT_AUTO_RENAME_MODEL).trim() || DEFAULT_AUTO_RENAME_MODEL;
+    const apiKey = String(cfg?.apiKey || '').trim();
+    const rawUrl = String(cfg?.apiUrl || '').trim();
+
+    if (!rawUrl || /generativelanguage\.googleapis\.com/i.test(rawUrl) || /:generateContent\b/i.test(rawUrl) || /\/v1beta\/models/i.test(rawUrl)) {
+      let url = rawUrl || DEFAULT_GEMINI_API_BASE;
+      if (!/:generateContent\b/i.test(url)) {
+        url = url.replace(/\/+$/, '');
+        if (/\/models$/i.test(url)) {
+          url = `${url}/${encodeURIComponent(model)}:generateContent`;
+        } else if (/\/v1(?:beta)?$/i.test(url)) {
+          url = `${url}/models/${encodeURIComponent(model)}:generateContent`;
+        } else {
+          url = `${url}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+        }
+      }
+      if (apiKey && !/[?&]key=/.test(url)) {
+        url += (url.includes('?') ? '&' : '?') + `key=${encodeURIComponent(apiKey)}`;
+      }
+      return { mode: 'gemini', url, model };
+    }
+
+    let url = rawUrl.replace(/\/+$/, '');
+    if (!/\/chat\/completions$/i.test(url)) {
+      if (/\/v1$/i.test(url)) {
+        url = `${url}/chat/completions`;
+      } else {
+        url = `${url}/v1/chat/completions`;
+      }
+    }
+    return { mode: 'openai', url, model };
+  }
+
+  function sanitizeGeneratedTitle(raw) {
+    let text = String(raw || '').trim();
+    if (!text) return '';
+    // Strip markdown code fences or thinking tags if any model emits them
+    text = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    const firstLine = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l.length > 0) || '';
+    let clean = firstLine
+      .replace(/^(?:title|标题|会话标题)\s*[:：]\s*/i, '')
+      .replace(/^["'`「『《【*#>\-–—\s]+/, '')
+      .replace(/["'`」』》】*\s。．.!?！？]+$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (clean.length > 50) {
+      clean = clean.slice(0, 50).trim();
+    }
+    return clean;
+  }
+
+  async function generateAiConversationTitle(cfg, firstPrompt, firstReply = '') {
+    const cleanPrompt = normalizeTitleCompareText(firstPrompt).slice(0, 600);
+    const cleanReply = normalizeTitleCompareText(firstReply).slice(0, 400);
+    if (!cleanPrompt) throw new Error('Empty prompt');
+
+    const endpoint = resolveAutoRenameEndpoint(cfg);
+    const systemPrompt =
+      'Generate a concise, clear conversation title summarizing the topic. ' +
+      'Match the language of the user message (Chinese <= 16 chars, English <= 6 words). ' +
+      'Output ONLY the title text — no quotes, no markdown, no prefixes, no trailing punctuation.';
+    const userContent = cleanReply
+      ? `User message:\n${cleanPrompt}\n\nAssistant reply snippet:\n${cleanReply}`
+      : `User message:\n${cleanPrompt}`;
+
+    const headers = { 'Content-Type': 'application/json' };
+    let bodyObj;
+    if (endpoint.mode === 'gemini') {
+      bodyObj = {
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: userContent }] }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: 48 },
+      };
+    } else {
+      if (cfg?.apiKey) headers.Authorization = `Bearer ${String(cfg.apiKey).trim()}`;
+      bodyObj = {
+        model: endpoint.model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userContent },
+        ],
+        temperature: 0.2,
+        max_tokens: 48,
+      };
+    }
+
+    const res = await webdavRequest('POST', endpoint.url, headers, JSON.stringify(bodyObj));
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(`HTTP ${res.status}: ${String(res.text || '').slice(0, 140)}`);
+    }
+    const data = JSON.parse(res.text || '{}');
+    let rawTitle = '';
+    if (endpoint.mode === 'gemini') {
+      const parts = data?.candidates?.[0]?.content?.parts;
+      if (Array.isArray(parts)) {
+        rawTitle = parts.map((p) => p?.text || '').join('').trim();
+      }
+    } else {
+      rawTitle = data?.choices?.[0]?.message?.content || data?.choices?.[0]?.text || '';
+    }
+    const finalTitle = sanitizeGeneratedTitle(rawTitle);
+    if (!finalTitle) throw new Error('Empty title returned by model');
+    return finalTitle;
+  }
+
+  function findNativeRenameDialogInput() {
+    const selectors = [
+      '[role="dialog"] input[type="text"]',
+      '[role="dialog"] input:not([type])',
+      '.mat-mdc-dialog-container input',
+      'mat-dialog-container input',
+      '[data-base-ui-portal] [role="dialog"] input',
+      '[data-base-ui-portal] input[type="text"]',
+      '[data-base-ui-portal] input:not([type])',
+    ];
+    for (const sel of selectors) {
+      const el = document.querySelector?.(sel);
+      if (el && isVisibleElement(el)) return el;
+    }
+    return null;
+  }
+
+  function setNativeInputValue(inputEl, value) {
+    try {
+      const proto = Object.getPrototypeOf(inputEl);
+      const desc =
+        Object.getOwnPropertyDescriptor(proto, 'value') ||
+        (typeof HTMLInputElement !== 'undefined' && Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value'));
+      if (desc && typeof desc.set === 'function') {
+        desc.set.call(inputEl, value);
+      } else {
+        inputEl.value = value;
+      }
+    } catch {
+      inputEl.value = value;
+    }
+    try {
+      inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+      inputEl.dispatchEvent(new Event('change', { bubbles: true }));
+    } catch {
+      // Ignore
+    }
+  }
+
+  function updateLocalProjectConversationTitle(convId, newTitle) {
+    const id = normalizeConversationId(convId);
+    const clean = String(newTitle || '').trim();
+    if (!id || !clean) return false;
+    let changed = false;
+    for (const proj of projectsState.projects || []) {
+      for (const item of proj.items || []) {
+        if (item.convId === id && item.title !== clean) {
+          item.title = clean;
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      saveProjectState();
+      renderProjectsSection(false);
+    }
+    return changed;
+  }
+
+  async function renameConversationNatively(convId, newTitle) {
+    const id = normalizeConversationId(convId);
+    const cleanTitle = sanitizeGeneratedTitle(newTitle);
+    if (!id || !cleanTitle || autoRenameInFlight) return false;
+
+    autoRenameInFlight = true;
+    const rootEl = document.documentElement;
+    try {
+      rootEl?.classList?.add('gxu-autorename-stealth');
+
+      // Locate native overflow button (sidebar hover reveal or top-bar menu)
+      let triggerBtn = findNativeConversationMenuButton(id);
+      if (!triggerBtn) {
+        const nativeRow = findNativeConversationRow(id);
+        if (nativeRow) {
+          const link = findNativeConversationLink(id);
+          for (const t of [nativeRow, link].filter(Boolean)) {
+            try {
+              if (typeof PointerEvent === 'function') {
+                t.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+                t.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false, pointerType: 'mouse' }));
+              }
+              if (typeof MouseEvent === 'function') {
+                t.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+                t.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
+              }
+            } catch {}
+          }
+          triggerBtn = await waitForDomCondition(() => findNativeConversationMenuButton(id), 450);
+        }
+      }
+      if (!triggerBtn) {
+        const cur = getCurrentConversationInfo();
+        if (cur && cur.convId === id) {
+          triggerBtn = findTopBarConversationMenuButton();
+        }
+      }
+      if (!triggerBtn) return false;
+
+      triggerBtn.click();
+
+      const menuEl = await waitForDomCondition(() => {
+        const menus = Array.from(
+          document.querySelectorAll?.('[role="menu"], .mat-mdc-menu-panel, .mat-menu-panel') || []
+        );
+        return menus.find((m) => isVisibleElement(m) && (m.querySelectorAll?.('button, [role="menuitem"]').length || 0) > 0) || null;
+      }, 900);
+      if (!menuEl) {
+        closeActiveMenuOverlay();
+        return false;
+      }
+
+      const clickedRename = clickNativeMenuAction(menuEl, 'rename');
+      if (!clickedRename) {
+        closeActiveMenuOverlay();
+        return false;
+      }
+
+      const inputEl = await waitForDomCondition(() => findNativeRenameDialogInput(), 1200);
+      if (!inputEl) return false;
+
+      inputEl.focus?.();
+      setNativeInputValue(inputEl, cleanTitle);
+
+      // Give Angular/React a microtask to enable the confirm button
+      await new Promise((r) => setTimeout(r, 60));
+
+      const dialog = inputEl.closest?.('[role="dialog"], .mat-mdc-dialog-container, mat-dialog-container, [data-base-ui-portal]') || document.body;
+      const confirmBtn = Array.from(dialog.querySelectorAll?.('button') || []).find((b) => {
+        if (b.disabled || b.getAttribute?.('aria-disabled') === 'true') return false;
+        const txt = (b.textContent || b.getAttribute?.('aria-label') || '').trim();
+        return /^(?:rename|save|confirm|ok|重命名|保存|确定)$/i.test(txt);
+      });
+
+      if (confirmBtn) {
+        confirmBtn.click();
+      } else {
+        inputEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+      }
+
+      await waitForDomCondition(() => (!findNativeRenameDialogInput() ? true : null), 1200);
+      updateLocalProjectConversationTitle(id, cleanTitle);
+      return true;
+    } catch {
+      closeActiveMenuOverlay();
+      return false;
+    } finally {
+      rootEl?.classList?.remove('gxu-autorename-stealth');
+      autoRenameInFlight = false;
+    }
+  }
+
+  async function runAiRenameForConversation(convId, { force = false } = {}) {
+    const cfg = loadAutoRenameConfig();
+    if (!force && !hasValidAutoRenameConfig(cfg)) return { ok: false, reason: 'disabled' };
+    if (!String(cfg.apiKey || '').trim()) return { ok: false, reason: 'no_api_key' };
+
+    const cur = getCurrentConversationInfo();
+    const targetId = normalizeConversationId(convId || cur?.convId || '');
+    if (!targetId) return { ok: false, reason: 'no_conv' };
+    if (!cur || cur.convId !== targetId) return { ok: false, reason: 'not_active' };
+    if (!force && hasAutoRenameAttempted(targetId)) return { ok: false, reason: 'already_attempted' };
+    if (autoRenameInFlight) return { ok: false, reason: 'in_flight' };
+    if (!force && findStopControl()) return { ok: false, reason: 'generating' };
+
+    const messages = collectConversationMessages();
+    const firstUser = messages.find((m) => m.role === 'user' && m.text && m.text !== uiText('[Attachment]', '[附件]'));
+    const firstAssistant = messages.find((m) => m.role === 'assistant' && m.text);
+    if (!firstUser) return { ok: false, reason: 'no_prompt' };
+    if (!force && !firstAssistant) return { ok: false, reason: 'no_reply' };
+
+    if (!force && !shouldAutoRenameTitle(cur.title, firstUser.text)) {
+      markAutoRenameAttempted(targetId, 'ok_title');
+      return { ok: false, reason: 'title_already_good' };
+    }
+
+    markAutoRenameAttempted(targetId, 'pending');
+    try {
+      const newTitle = await generateAiConversationTitle(cfg, firstUser.text, firstAssistant?.text || '');
+      if (!newTitle || normalizeTitleCompareText(newTitle) === normalizeTitleCompareText(cur.title)) {
+        markAutoRenameAttempted(targetId, 'unchanged');
+        return { ok: false, reason: 'unchanged' };
+      }
+      const renamed = await renameConversationNatively(targetId, newTitle);
+      markAutoRenameAttempted(targetId, renamed ? 'renamed' : 'rename_ui_failed');
+      return { ok: renamed, title: newTitle };
+    } catch (err) {
+      markAutoRenameAttempted(targetId, 'error');
+      return { ok: false, reason: err?.message || 'error' };
+    }
+  }
+
+  function scheduleAutoRenameCheck(delayMs = 3800) {
+    if (!hasValidAutoRenameConfig()) return;
+    clearTimeout(autoRenameCheckTimer);
+    autoRenameCheckTimer = setTimeout(() => {
+      autoRenameCheckTimer = null;
+      const cur = getCurrentConversationInfo();
+      if (!cur || !cur.convId || hasAutoRenameAttempted(cur.convId)) return;
+      runAiRenameForConversation(cur.convId, { force: false });
+    }, delayMs);
+  }
+
   function buildWebDavFileUrl(cfg, accountEmail = getAccountEmail()) {
     const base = String(cfg?.url || '').trim().replace(/\/+$/, '');
     const rawPath = String(cfg?.path || 'gemini-projects.json').trim().replace(/^\/+/, '') || 'gemini-projects.json';
@@ -7340,6 +7812,114 @@
     projectModalBackdropEl.setAttribute('data-open', 'true');
   }
 
+  function openAutoRenameModal() {
+    ensureProjectFloatingDOM();
+    closeProjectPopups();
+    clearChildren(projectModalBackdropEl);
+
+    const cfg = loadAutoRenameConfig();
+    const enabledCheckbox = h('input', { type: 'checkbox' });
+    enabledCheckbox.checked = Boolean(cfg.enabled);
+
+    const urlInput = h('input', {
+      type: 'url',
+      className: 'gxu-modal-input',
+      placeholder: uiText('Leave empty for Gemini API, or enter OpenAI /v1 URL', '留空直连 Gemini API，或填写 OpenAI /v1 地址'),
+      value: cfg.apiUrl,
+    });
+    const keyInput = h('input', {
+      type: 'password',
+      className: 'gxu-modal-input',
+      placeholder: uiText('API Key (Gemini or OpenAI-compatible)', 'API Key（支持 Gemini 或 OpenAI 兼容接口）'),
+      value: cfg.apiKey,
+    });
+    const modelInput = h('input', {
+      type: 'text',
+      className: 'gxu-modal-input',
+      placeholder: DEFAULT_AUTO_RENAME_MODEL,
+      value: cfg.model || DEFAULT_AUTO_RENAME_MODEL,
+    });
+
+    const statusEl = h('div', {
+      className: 'gxu-webdav-status',
+      textContent: uiText(
+        'Auto-fixes chats when Gemini copies your first prompt as the title.',
+        '当 Gemini 把首条消息原样截断为标题时，自动调用 AI 生成标题并写入服务端。'
+      ),
+    });
+
+    const closeModal = () => projectModalBackdropEl.setAttribute('data-open', 'false');
+    const persistCfg = () =>
+      saveAutoRenameConfig({
+        enabled: Boolean(enabledCheckbox.checked),
+        apiUrl: urlInput.value.trim(),
+        apiKey: keyInput.value.trim(),
+        model: modelInput.value.trim() || DEFAULT_AUTO_RENAME_MODEL,
+      });
+
+    const cancelBtn = h('button', { type: 'button', className: 'gxu-modal-btn', textContent: uiText('Close', '关闭') });
+    cancelBtn.addEventListener('click', closeModal);
+
+    const testBtn = h('button', { type: 'button', className: 'gxu-modal-btn', textContent: uiText('Test', '测试') });
+    testBtn.addEventListener('click', async () => {
+      const next = persistCfg();
+      if (!next.apiKey) {
+        setLocalizedTextValue(statusEl, uiText('Please enter an API Key first.', '请先填写 API Key。'));
+        statusEl.setAttribute('data-error', 'true');
+        return;
+      }
+      setLocalizedTextValue(statusEl, uiText('Testing API…', '正在测试接口…'));
+      statusEl.removeAttribute('data-error');
+      try {
+        const sample = await generateAiConversationTitle(
+          next,
+          '帮我排查 OnePlus 12 上 Tailscale 无线 ADB 连接超时的问题',
+          '请检查 5555 端口监听和 Clash 路由规则。'
+        );
+        setLocalizedTextValue(statusEl, uiText(`OK → "${sample}"`, `测试成功 →「${sample}」`));
+      } catch (err) {
+        setLocalizedTextValue(statusEl, uiText(`Failed: ${err?.message || err}`, `测试失败：${err?.message || err}`));
+        statusEl.setAttribute('data-error', 'true');
+      }
+    });
+
+    const saveBtn = h('button', { type: 'button', className: 'gxu-modal-btn', 'data-primary': 'true', textContent: uiText('Save', '保存') });
+    saveBtn.addEventListener('click', () => {
+      const next = persistCfg();
+      if (next.enabled && next.apiKey) {
+        scheduleAutoRenameCheck(1000);
+      }
+      closeModal();
+    });
+
+    const card = h('div', { className: 'gxu-modal-card', role: 'dialog', 'aria-modal': 'true' }, [
+      h('div', { className: 'gxu-modal-title', textContent: uiText('AI Auto-Rename', 'AI 自动重命名') }),
+      h('label', { className: 'gxu-webdav-check' }, [
+        enabledCheckbox,
+        h('span', { textContent: uiText('Enable AI Auto-Rename', '启用 AI 自动重命名') }),
+      ]),
+      h('div', { className: 'gxu-webdav-field' }, [
+        h('span', { className: 'gxu-webdav-label', textContent: uiText('API URL (optional)', 'API 地址（留空默认 Gemini 官方）') }),
+        urlInput,
+      ]),
+      h('div', { className: 'gxu-webdav-field' }, [
+        h('span', { className: 'gxu-webdav-label', textContent: 'API Key' }),
+        keyInput,
+      ]),
+      h('div', { className: 'gxu-webdav-field' }, [
+        h('span', { className: 'gxu-webdav-label', textContent: uiText('Model ID', '模型 ID') }),
+        modelInput,
+      ]),
+      statusEl,
+      h('div', { className: 'gxu-modal-actions' }, [cancelBtn, testBtn, saveBtn]),
+    ]);
+    card.addEventListener('pointerdown', (e) => e.stopPropagation());
+    card.addEventListener('click', (e) => e.stopPropagation());
+
+    projectModalBackdropEl.appendChild(card);
+    projectModalBackdropEl.setAttribute('data-open', 'true');
+  }
+
   function openProjectsHeaderMenu(anchorRect) {
     ensureProjectFloatingDOM();
     closeProjectPopups();
@@ -7376,6 +7956,16 @@
       openWebDavModal();
     });
 
+    const autoRenameOn = hasValidAutoRenameConfig();
+    const autoRenameBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
+      makeProjectIconSvg('spark', 'currentColor', 20),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('AI Auto-Rename…', 'AI 自动重命名…') }),
+      autoRenameOn ? h('span', { className: 'gxu-fm-check' }, [makeLumiUiSvg('check', 18)]) : null,
+    ]);
+    autoRenameBtn.addEventListener('click', () => {
+      openAutoRenameModal();
+    });
+
     const quickMentionOn = isQuickMentionEnabled();
     const quickMentionBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
       makeQuickMentionAtSvg(18),
@@ -7390,6 +7980,7 @@
     projectActionsMenuEl.appendChild(replaceBtn);
     projectActionsMenuEl.appendChild(compactNavBtn);
     projectActionsMenuEl.appendChild(quickMentionBtn);
+    projectActionsMenuEl.appendChild(autoRenameBtn);
     projectActionsMenuEl.appendChild(webdavBtn);
     if (webdavCfg.enabled && webdavCfg.url) {
       const syncNowBtn = h('button', { type: 'button', className: 'gxu-fm-item' }, [
@@ -9161,6 +9752,29 @@
           container.appendChild(removeItem);
         }
       }
+
+      const activeConv = getCurrentConversationInfo();
+      if (hasValidAutoRenameConfig() && activeConv && activeConv.convId === convInfo.convId && !container.querySelector?.('#gxu-menu-ai-rename')) {
+        const aiRenameItem = buildNativeProjectMenuRow(
+          'gxu-menu-ai-rename',
+          uiText('AI Rename', 'AI 重命名'),
+          makeProjectIconSvg('spark', 'currentColor', 16),
+          { templateItem }
+        );
+        aiRenameItem.addEventListener('mouseenter', () => scheduleProjectSubmenuClose(80));
+        aiRenameItem.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          closeProjectPopups();
+          closeActiveMenuOverlay();
+          setTimeout(() => runAiRenameForConversation(convInfo.convId, { force: true }), 120);
+        });
+        if (insertBeforeTarget) {
+          container.insertBefore(aiRenameItem, insertBeforeTarget);
+        } else {
+          container.appendChild(aiRenameItem);
+        }
+      }
     }
   }
 
@@ -9175,6 +9789,7 @@
     } else if (!nowGenerating && isGenerating) {
       isGenerating = false;
       setTimeout(() => refreshQuota({ force: true }), 1200);
+      scheduleAutoRenameCheck(3800);
     }
   }
 
@@ -10471,6 +11086,7 @@
       refreshQuota({ force: true });
     }
     renderProjectsSection(false);
+    scheduleAutoRenameCheck(2400);
     return true;
   }
 
@@ -10961,6 +11577,17 @@
       trySyncQuotaFromUsagePageDom,
       findStopControl,
       isConversationRunningInSidebar,
+      DEFAULT_AUTO_RENAME_MODEL,
+      loadAutoRenameConfig,
+      saveAutoRenameConfig,
+      hasValidAutoRenameConfig,
+      shouldAutoRenameTitle,
+      resolveAutoRenameEndpoint,
+      sanitizeGeneratedTitle,
+      generateAiConversationTitle,
+      renameConversationNatively,
+      runAiRenameForConversation,
+      openAutoRenameModal,
     });
   }
 
