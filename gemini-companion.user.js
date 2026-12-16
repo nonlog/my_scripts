@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.25
+// @version      2.2.26
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), AI Auto-Rename (default gemini-flash-lite-latest), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -6150,6 +6150,17 @@
     return finalTitle;
   }
 
+  function isVisibleElement(el) {
+    if (!el || !el.isConnected) return false;
+    try {
+      const st = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
+      if (st && (st.display === 'none' || st.visibility === 'hidden')) return false;
+    } catch {}
+    const r = el.getBoundingClientRect?.();
+    if (r && r.width === 0 && r.height === 0) return false;
+    return true;
+  }
+
   function findNativeRenameDialogInput() {
     const selectors = [
       '[role="dialog"] input[type="text"]',
@@ -6161,8 +6172,9 @@
       '[data-base-ui-portal] input:not([type])',
     ];
     for (const sel of selectors) {
-      const el = document.querySelector?.(sel);
-      if (el && isVisibleElement(el)) return el;
+      const els = Array.from(document.querySelectorAll?.(sel) || []);
+      const hit = els.find((el) => el && !el.closest?.('#gxu-project-modal') && isVisibleElement(el));
+      if (hit) return hit;
     }
     return null;
   }
@@ -6193,8 +6205,9 @@
     const id = normalizeConversationId(convId);
     const clean = String(newTitle || '').trim();
     if (!id || !clean) return false;
+    const state = loadProjectState();
     let changed = false;
-    for (const proj of projectsState.projects || []) {
+    for (const proj of state.projects || []) {
       for (const item of proj.items || []) {
         if (item.convId === id && item.title !== clean) {
           item.title = clean;
@@ -6285,14 +6298,15 @@
 
       if (confirmBtn) {
         confirmBtn.click();
-      } else {
+      } else if (typeof KeyboardEvent === 'function') {
         inputEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
       }
 
       await waitForDomCondition(() => (!findNativeRenameDialogInput() ? true : null), 1200);
       updateLocalProjectConversationTitle(id, cleanTitle);
       return true;
-    } catch {
+    } catch (err) {
+      console.warn?.('[Gemini Companion] Native rename failed:', err);
       closeActiveMenuOverlay();
       return false;
     } finally {
@@ -6301,43 +6315,117 @@
     }
   }
 
-  async function runAiRenameForConversation(convId, { force = false } = {}) {
+  let companionToastTimer = null;
+
+  function showCompanionToast(text, { isError = false, durationMs = 2800 } = {}) {
+    if (!text || !document.body) return;
+    let el = document.getElementById('gxu-toast');
+    if (!el) {
+      el = h('div', { id: 'gxu-toast', role: 'status', 'aria-live': 'polite' });
+      Object.assign(el.style, {
+        position: 'fixed',
+        left: '50%',
+        bottom: '24px',
+        transform: 'translateX(-50%)',
+        zIndex: '2147483647',
+        maxWidth: 'min(420px, calc(100vw - 32px))',
+        padding: '10px 16px',
+        borderRadius: '20px',
+        fontSize: '13px',
+        fontWeight: '500',
+        lineHeight: '1.35',
+        boxShadow: '0 4px 16px rgba(0,0,0,0.22)',
+        pointerEvents: 'none',
+        transition: 'opacity 160ms ease',
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+      });
+      document.body.appendChild(el);
+    }
+    el.style.background = isError ? '#b3261e' : 'var(--gem-sys-color--inverse-surface, #303134)';
+    el.style.color = isError ? '#ffffff' : 'var(--gem-sys-color--inverse-on-surface, #f1f3f4)';
+    el.textContent = String(text);
+    el.style.opacity = '1';
+    el.style.display = 'block';
+    clearTimeout(companionToastTimer);
+    companionToastTimer = setTimeout(() => {
+      if (el) {
+        el.style.opacity = '0';
+        el.style.display = 'none';
+      }
+    }, durationMs);
+  }
+
+  async function runAiRenameForConversation(convId, { force = false, fallbackTitle = '' } = {}) {
     const cfg = loadAutoRenameConfig();
     if (!force && !hasValidAutoRenameConfig(cfg)) return { ok: false, reason: 'disabled' };
-    if (!String(cfg.apiKey || '').trim()) return { ok: false, reason: 'no_api_key' };
+    if (!String(cfg.apiKey || '').trim()) {
+      if (force) openAutoRenameModal();
+      return { ok: false, reason: 'no_api_key' };
+    }
 
     const cur = getCurrentConversationInfo();
     const targetId = normalizeConversationId(convId || cur?.convId || '');
     if (!targetId) return { ok: false, reason: 'no_conv' };
-    if (!cur || cur.convId !== targetId) return { ok: false, reason: 'not_active' };
+    const isActive = Boolean(cur && cur.convId === targetId);
+    if (!force && !isActive) return { ok: false, reason: 'not_active' };
     if (!force && hasAutoRenameAttempted(targetId)) return { ok: false, reason: 'already_attempted' };
     if (autoRenameInFlight) return { ok: false, reason: 'in_flight' };
     if (!force && findStopControl()) return { ok: false, reason: 'generating' };
 
-    const messages = collectConversationMessages();
-    const firstUser = messages.find((m) => m.role === 'user' && m.text && m.text !== uiText('[Attachment]', '[附件]'));
-    const firstAssistant = messages.find((m) => m.role === 'assistant' && m.text);
-    if (!firstUser) return { ok: false, reason: 'no_prompt' };
-    if (!force && !firstAssistant) return { ok: false, reason: 'no_reply' };
+    const sidebarTitle = (findNativeConversationLink(targetId)?.textContent || '').trim();
+    const currentTitle = isActive
+      ? String(cur.title || fallbackTitle || sidebarTitle || '').trim()
+      : String(fallbackTitle || sidebarTitle || '').trim();
 
-    if (!force && !shouldAutoRenameTitle(cur.title, firstUser.text)) {
+    let promptText = '';
+    let replyText = '';
+    if (isActive) {
+      const messages = collectConversationMessages();
+      const firstUser = messages.find((m) => m.role === 'user' && m.text && m.text !== uiText('[Attachment]', '[附件]'));
+      const firstAssistant = messages.find((m) => m.role === 'assistant' && m.text);
+      if (!force && !firstUser) return { ok: false, reason: 'no_prompt' };
+      if (!force && !firstAssistant) return { ok: false, reason: 'no_reply' };
+      promptText = firstUser?.text || currentTitle;
+      replyText = firstAssistant?.text || '';
+    } else {
+      promptText = currentTitle;
+    }
+    if (!promptText) {
+      if (force) showCompanionToast(uiText('No prompt text found for this chat', '未找到该对话的文本内容'), { isError: true });
+      return { ok: false, reason: 'no_prompt' };
+    }
+
+    if (!force && !shouldAutoRenameTitle(currentTitle, promptText)) {
       markAutoRenameAttempted(targetId, 'ok_title');
       return { ok: false, reason: 'title_already_good' };
     }
 
     markAutoRenameAttempted(targetId, 'pending');
+    if (force) showCompanionToast(uiText('AI renaming…', '正在 AI 重命名…'), { durationMs: 12000 });
     try {
-      const newTitle = await generateAiConversationTitle(cfg, firstUser.text, firstAssistant?.text || '');
-      if (!newTitle || normalizeTitleCompareText(newTitle) === normalizeTitleCompareText(cur.title)) {
+      const newTitle = await generateAiConversationTitle(cfg, promptText, replyText);
+      if (!newTitle || normalizeTitleCompareText(newTitle) === normalizeTitleCompareText(currentTitle)) {
         markAutoRenameAttempted(targetId, 'unchanged');
+        if (force) showCompanionToast(uiText('Title unchanged', '标题无需更改'));
         return { ok: false, reason: 'unchanged' };
       }
       const renamed = await renameConversationNatively(targetId, newTitle);
       markAutoRenameAttempted(targetId, renamed ? 'renamed' : 'rename_ui_failed');
+      if (force) {
+        if (renamed) {
+          showCompanionToast(uiText(`Renamed: ${newTitle}`, `已重命名：${newTitle}`));
+        } else {
+          showCompanionToast(uiText(`Generated "${newTitle}" (native rename failed)`, `已生成「${newTitle}」（原生重命名失败）`), { isError: true, durationMs: 4200 });
+        }
+      }
       return { ok: renamed, title: newTitle };
     } catch (err) {
       markAutoRenameAttempted(targetId, 'error');
-      return { ok: false, reason: err?.message || 'error' };
+      const msg = err?.message || 'error';
+      if (force) showCompanionToast(uiText(`AI rename failed: ${msg}`, `AI 重命名失败：${msg}`), { isError: true, durationMs: 4200 });
+      return { ok: false, reason: msg };
     }
   }
 
@@ -7122,7 +7210,7 @@
     const rx = matchers[actionKey];
     if (!rx) return false;
     const items = Array.from(menuEl.querySelectorAll?.('button, [role="menuitem"], a') || []);
-    const hit = items.find((el) => el.id !== 'gxu-menu-project-item' && el.id !== 'gxu-menu-project-remove' && rx.test(menuItemLabel(el)));
+    const hit = items.find((el) => el.id !== 'gxu-menu-project-item' && el.id !== 'gxu-menu-project-remove' && el.id !== 'gxu-menu-ai-rename' && rx.test(menuItemLabel(el)));
     if (hit && typeof hit.click === 'function') {
       hit.click();
       return true;
@@ -7210,6 +7298,21 @@
     addNativeProxy('share', 'Share', '分享', 'share');
     addNativeProxy('keep', 'Pin', '置顶', 'pin');
     addNativeProxy('edit', 'Rename', '重命名', 'rename');
+
+    const aiRenameBtn = h('button', { type: 'button', className: 'gxu-fm-item', role: 'menuitem' }, [
+      makeProjectIconSvg('sparkle', 'currentColor', 18),
+      h('span', { className: 'gxu-fm-label', textContent: uiText('AI Rename', 'AI 重命名') }),
+    ]);
+    aiRenameBtn.addEventListener('click', () => {
+      closeProjectPopups();
+      const cfg = loadAutoRenameConfig();
+      if (!String(cfg.apiKey || '').trim()) {
+        openAutoRenameModal();
+        return;
+      }
+      runAiRenameForConversation(convInfo.convId, { force: true, fallbackTitle: convInfo.title });
+    });
+    projectActionsMenuEl.appendChild(aiRenameBtn);
 
     const moveProjBtn = h('button', { type: 'button', className: 'gxu-fm-item', role: 'menuitem' }, [
       makeProjectIconSvg('folder', 'currentColor', 18),
@@ -9654,7 +9757,7 @@
 
       // Hide/show native "Add to notebook" item according to Replace Notebooks setting
       for (const el of existingItems) {
-        if (el.id === 'gxu-menu-project-item' || el.id === 'gxu-menu-project-remove') continue;
+        if (el.id === 'gxu-menu-project-item' || el.id === 'gxu-menu-project-remove' || el.id === 'gxu-menu-ai-rename') continue;
         if (MENU_NOTEBOOK_RE.test(menuItemLabel(el))) {
           if (replaceNb) {
             setAttrIfChanged(el, 'data-gxu-nb-hidden', 'true');
@@ -9753,8 +9856,7 @@
         }
       }
 
-      const activeConv = getCurrentConversationInfo();
-      if (hasValidAutoRenameConfig() && activeConv && activeConv.convId === convInfo.convId && !container.querySelector?.('#gxu-menu-ai-rename')) {
+      if (!container.querySelector?.('#gxu-menu-ai-rename')) {
         const aiRenameItem = buildNativeProjectMenuRow(
           'gxu-menu-ai-rename',
           uiText('AI Rename', 'AI 重命名'),
@@ -9767,9 +9869,22 @@
           e.stopPropagation();
           closeProjectPopups();
           closeActiveMenuOverlay();
-          setTimeout(() => runAiRenameForConversation(convInfo.convId, { force: true }), 120);
+          const cfg = loadAutoRenameConfig();
+          if (!String(cfg.apiKey || '').trim()) {
+            openAutoRenameModal();
+            return;
+          }
+          setTimeout(() => runAiRenameForConversation(convInfo.convId, { force: true, fallbackTitle: convInfo.title }), 120);
         });
-        if (insertBeforeTarget) {
+        const renameIdx = existingItems.findIndex((el) => /rename|重命名/i.test(menuItemLabel(el)));
+        if (renameIdx >= 0) {
+          const afterRenameTarget = existingItems[renameIdx + 1] || null;
+          if (afterRenameTarget) {
+            container.insertBefore(aiRenameItem, afterRenameTarget);
+          } else {
+            container.appendChild(aiRenameItem);
+          }
+        } else if (insertBeforeTarget) {
           container.insertBefore(aiRenameItem, insertBeforeTarget);
         } else {
           container.appendChild(aiRenameItem);

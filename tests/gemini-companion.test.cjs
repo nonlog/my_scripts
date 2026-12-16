@@ -185,6 +185,19 @@ function createMiniDOM({
       return this._rect;
     }
 
+    replaceChild(newNode, oldNode) {
+      const idx = this.children.indexOf(oldNode);
+      if (idx < 0) return oldNode;
+      if (newNode.parentElement) {
+        const oldIdx = newNode.parentElement.children.indexOf(newNode);
+        if (oldIdx >= 0) newNode.parentElement.children.splice(oldIdx, 1);
+      }
+      oldNode.parentElement = null;
+      newNode.parentElement = this;
+      this.children[idx] = newNode;
+      return oldNode;
+    }
+
     get parentNode() {
       return this.parentElement;
     }
@@ -499,12 +512,12 @@ function createMiniDOM({
   return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.25 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.26 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.25/);
-  assert.match(metaSource, /@version\s+2\.2\.25/);
+  assert.match(scriptSource, /@version\s+2\.2\.26/);
+  assert.match(metaSource, /@version\s+2\.2\.26/);
   assert.match(scriptSource, /@grant\s+unsafeWindow/);
   assert.match(metaSource, /@grant\s+unsafeWindow/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
@@ -3263,4 +3276,122 @@ test('AI Auto-Rename defaults to gemini-flash-lite-latest, detects first-prompt 
   // Icon key for AI Auto-Rename must be valid 'sparkle' (never fallback to 'folder')
   assert.equal(api.resolveProjectIconKey('sparkle'), 'sparkle');
   assert.doesNotMatch(scriptSource, /makeProjectIconSvg\(\s*['"]spark['"]/);
+});
+
+test('v2.2.26 injects AI Rename right after native Rename on non-active sidebar menus and renames non-active chats natively', async () => {
+  const env = createMiniDOM({
+    href: 'https://gemini.google.com/app/active1111111111',
+    fetchImpl: async () => ({
+      status: 200,
+      text: async () => JSON.stringify({
+        candidates: [{ content: { parts: [{ text: 'OnePlus Marble 热点排查' }] } }],
+      }),
+    }),
+  });
+  const sideNav = env.document.createElement('aside');
+  sideNav.setAttribute('data-test-id', 'side-nav');
+
+  const row = env.document.createElement('div');
+  row.setAttribute('data-test-id', 'conversation');
+  const link = env.document.createElement('a');
+  link.setAttribute('href', '/app/other22222222222');
+  link.textContent = 'OnePlus连接Marble热点网络排查';
+  const moreBtn = env.document.createElement('button');
+  moreBtn.setAttribute('aria-label', 'More options');
+  moreBtn.setAttribute('aria-haspopup', 'menu');
+  row.appendChild(link);
+  row.appendChild(moreBtn);
+  sideNav.appendChild(row);
+  env.document.body.appendChild(sideNav);
+
+  // Assign to a project so we also verify local project title update
+  env.hookApi.createProject('Android', 'android');
+  const pid = env.hookApi.loadProjectState().projects[0].id;
+  env.hookApi.assignConversationToProject(pid, {
+    convId: 'other22222222222',
+    title: 'OnePlus连接Marble热点网络排查',
+  });
+
+  let submittedTitle = '';
+  moreBtn.addEventListener('click', () => {
+    const existing = env.document.querySelector('[role="menu"]');
+    if (existing) existing.remove();
+    const menu = env.document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    const makeItem = (label) => {
+      const btn = env.document.createElement('button');
+      btn.setAttribute('role', 'menuitem');
+      btn.setAttribute('aria-label', label);
+      const icon = env.document.createElement('svg');
+      const span = env.document.createElement('span');
+      span.textContent = label;
+      btn.appendChild(icon);
+      btn.appendChild(span);
+      return btn;
+    };
+    const shareBtn = makeItem('Share');
+    const pinBtn = makeItem('Pin');
+    const renameBtn = makeItem('Rename');
+    const unreadBtn = makeItem('Mark as unread');
+    const delBtn = makeItem('Delete');
+
+    renameBtn.addEventListener('click', () => {
+      menu.remove();
+      const dialog = env.document.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      const input = env.document.createElement('input');
+      input.setAttribute('type', 'text');
+      input.value = link.textContent;
+      const confirmBtn = env.document.createElement('button');
+      confirmBtn.textContent = 'Rename';
+      confirmBtn.addEventListener('click', () => {
+        submittedTitle = input.value;
+        link.textContent = input.value;
+        dialog.remove();
+      });
+      dialog.appendChild(input);
+      dialog.appendChild(confirmBtn);
+      env.document.body.appendChild(dialog);
+    });
+
+    menu.appendChild(shareBtn);
+    menu.appendChild(pinBtn);
+    menu.appendChild(renameBtn);
+    menu.appendChild(unreadBtn);
+    menu.appendChild(delBtn);
+    env.document.body.appendChild(menu);
+  });
+
+  // 1. Open menu on NON-ACTIVE chat BEFORE configuring API key
+  env.document.dispatch('pointerdown', { target: moreBtn });
+  moreBtn.click();
+  env.hookApi.syncMenuProjectItem();
+
+  const menu = env.document.querySelector('[role="menu"]');
+  const labels = Array.from(menu.children).map((el) => (el.getAttribute('aria-label') || el.textContent || '').trim());
+  const renameIdx = labels.indexOf('Rename');
+  const aiRenameIdx = labels.indexOf('AI Rename');
+  assert.ok(aiRenameIdx >= 0, `AI Rename must appear on non-active sidebar chat even before API key is configured (got: ${labels.join(' | ')})`);
+  assert.equal(aiRenameIdx, renameIdx + 1, `AI Rename must sit immediately after Rename (got: ${labels.join(' | ')})`);
+  const aiItem = env.document.getElementById('gxu-menu-ai-rename');
+  assert.ok(aiItem.querySelector('svg'), 'AI Rename row renders sparkle SVG icon');
+
+  // 2. Clicking AI Rename without API key opens settings modal
+  aiItem.click();
+  assert.equal(env.document.getElementById('gxu-project-modal')?.getAttribute('data-open'), 'true');
+
+  // 3. Configure API key, then force-rename the NON-ACTIVE chat
+  env.hookApi.saveAutoRenameConfig({ enabled: false, apiUrl: '', apiKey: 'AIza-test', model: 'gemini-flash-lite-latest' });
+  const res = await env.hookApi.runAiRenameForConversation('other22222222222', {
+    force: true,
+    fallbackTitle: 'OnePlus连接Marble热点网络排查',
+  });
+  assert.equal(res.ok, true, `expected non-active AI rename to succeed, got: ${JSON.stringify(res)}`);
+  assert.equal(res.title, 'OnePlus Marble 热点排查');
+  assert.equal(submittedTitle, 'OnePlus Marble 热点排查', 'submits generated title into native Rename dialog');
+  assert.equal(
+    env.hookApi.loadProjectState().projects[0].items[0].title,
+    'OnePlus Marble 热点排查',
+    'updates local project item title'
+  );
 });
