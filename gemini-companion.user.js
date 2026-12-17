@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.26
+// @version      2.2.27
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), AI Auto-Rename (default gemini-flash-lite-latest), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -10210,11 +10210,18 @@
     const direct = document.getElementById('at-mentions-v2-panel');
     if (direct) return direct;
     const panels = document.querySelectorAll?.(
-      '.cdk-overlay-pane.at-mentions-menu-redesign-panel [role="menu"], .at-mentions-v2-panel, [role="menu"]'
+      '.cdk-overlay-pane.at-mentions-menu-redesign-panel [role="menu"], .at-mentions-v2-panel, [data-base-ui-portal] [role="listbox"], [data-base-ui-portal] [role="menu"], [role="listbox"], [role="menu"]'
     ) || [];
     for (const p of panels) {
-      if (p.querySelector?.('button.at-mentions-v2-item, [data-item-key], [role="menuitem"]')) {
-        if (p.id === 'at-mentions-v2-panel' || p.classList?.contains?.('at-mentions-v2-panel') || p.querySelector?.('button.at-mentions-v2-item')) {
+      if (p.id && p.id.startsWith('gxu-')) continue;
+      if (p.closest?.('#gxu-project-modal, #gxu-quick-mention-menu, #gxu-projects-section')) continue;
+      if (p.querySelector?.('button.at-mentions-v2-item, [data-item-key], [role="menuitem"], [role="option"]')) {
+        if (
+          p.id === 'at-mentions-v2-panel' ||
+          p.classList?.contains?.('at-mentions-v2-panel') ||
+          p.querySelector?.('button.at-mentions-v2-item, [data-item-key]') ||
+          (p.getAttribute?.('role') === 'listbox' && p.querySelector?.('[role="option"]'))
+        ) {
           return p;
         }
       }
@@ -10222,30 +10229,55 @@
     return null;
   }
 
-  function findMentionMenuItem(panel, toolName) {
+  function extractMentionItemTitleCandidates(btn) {
+    const titles = [];
+    const explicitTitle = btn.querySelector?.('.at-mentions-v2-item-title, [data-test-id="at-mention-title"]')?.textContent || '';
+    if (explicitTitle.trim()) titles.push(explicitTitle);
+    const ariaLabel = btn.getAttribute?.('aria-label') || '';
+    if (ariaLabel.trim()) {
+      const ariaHead = ariaLabel.split(/[,，\n]/)[0] || '';
+      if (ariaHead.trim()) titles.push(ariaHead);
+    }
+    const key = btn.getAttribute?.('data-item-key') || '';
+    if (key.includes('::')) {
+      const keyTail = key.split('::').pop() || '';
+      if (keyTail.trim()) titles.push(keyTail);
+    }
+    if (titles.length === 0) {
+      const leafText = Array.from(btn.querySelectorAll?.('span, div, p') || [])
+        .map((el) => ((el.children?.length || 0) === 0 ? (el.textContent || '').trim() : ''))
+        .find((t) => t.length > 0);
+      if (leafText) {
+        titles.push(leafText);
+      } else {
+        const firstLine = String(btn.innerText || btn.textContent || '')
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .find(Boolean) || '';
+        if (firstLine) titles.push(firstLine);
+      }
+    }
+    return titles.map(normalizeMentionName).filter(Boolean);
+  }
+
+  function findMentionMenuItem(panel, toolName, { allowPartial = false } = {}) {
     if (!panel) return null;
     const target = normalizeMentionName(toolName);
     if (!target) return null;
     const buttons = Array.from(
-      panel.querySelectorAll?.('button.at-mentions-v2-item, button[role="menuitem"], [role="option"]') || []
+      panel.querySelectorAll?.('button.at-mentions-v2-item, button[role="menuitem"], [role="menuitem"], [role="option"]') || []
     );
-    let partialMatch = null;
+    let prefixMatch = null;
     for (const btn of buttons) {
-      const titleText = btn.querySelector?.('.at-mentions-v2-item-title')?.textContent || '';
-      const ariaHead = (btn.getAttribute?.('aria-label') || '').split(',')[0] || '';
-      const key = btn.getAttribute?.('data-item-key') || '';
-      const keyTail = key.includes('::') ? key.split('::').pop() : '';
-      const candidates = [titleText, ariaHead, keyTail, btn.textContent || '']
-        .map(normalizeMentionName)
-        .filter(Boolean);
+      const candidates = extractMentionItemTitleCandidates(btn);
       if (candidates.some((c) => c === target)) {
         return btn;
       }
-      if (!partialMatch && candidates.some((c) => c.includes(target))) {
-        partialMatch = btn;
+      if (allowPartial && !prefixMatch && candidates.some((c) => c.startsWith(target))) {
+        prefixMatch = btn;
       }
     }
-    return partialMatch;
+    return allowPartial ? prefixMatch : null;
   }
 
   function insertEditorText(editor, text) {
@@ -10376,15 +10408,19 @@
       return false;
     }
 
-    let itemBtn = findMentionMenuItem(panel, toolName);
+    let itemBtn = findMentionMenuItem(panel, toolName, { allowPartial: false });
     if (!itemBtn) {
       // Filter the mention list by typing the connector name so virtualized/long lists surface it
       insertEditorText(editor, toolName);
       typedChars += toolName.length;
       itemBtn = await waitForDomCondition(() => {
         const livePanel = findMentionPanel();
-        return livePanel ? findMentionMenuItem(livePanel, toolName) : null;
+        return livePanel ? findMentionMenuItem(livePanel, toolName, { allowPartial: false }) : null;
       }, 650);
+      if (!itemBtn) {
+        const livePanel = findMentionPanel();
+        itemBtn = livePanel ? findMentionMenuItem(livePanel, toolName, { allowPartial: true }) : null;
+      }
     }
 
     if (!itemBtn) {

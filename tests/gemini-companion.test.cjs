@@ -512,12 +512,12 @@ function createMiniDOM({
   return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.26 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.27 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.26/);
-  assert.match(metaSource, /@version\s+2\.2\.26/);
+  assert.match(scriptSource, /@version\s+2\.2\.27/);
+  assert.match(metaSource, /@version\s+2\.2\.27/);
   assert.match(scriptSource, /@grant\s+unsafeWindow/);
   assert.match(metaSource, /@grant\s+unsafeWindow/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
@@ -3394,4 +3394,94 @@ test('v2.2.26 injects AI Rename right after native Rename on non-active sidebar 
     'OnePlus Marble 热点排查',
     'updates local project item title'
   );
+});
+
+test('v2.2.27 quick @ never matches a Skill whose description mentions @Executor/@Gemini Dev and filters to exact connector', async () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/app' });
+  const editor = env.document.createElement('div');
+  editor.setAttribute('data-test-id', 'prompt-input');
+  editor.setAttribute('data-lexical-editor', 'true');
+  editor.setAttribute('contenteditable', 'true');
+  editor.setAttribute('role', 'textbox');
+  const p = env.document.createElement('p');
+  editor.appendChild(p);
+  env.document.body.appendChild(editor);
+
+  let activePanel = null;
+  const renderPanel = (items) => {
+    if (activePanel) activePanel.remove();
+    const panel = env.document.createElement('div');
+    panel.id = 'at-mentions-v2-panel';
+    for (const { title, desc } of items) {
+      const btn = env.document.createElement('button');
+      btn.setAttribute('role', 'menuitem');
+      // Mimic Gemini Web skill/connector row where textContent includes BOTH title and description
+      btn.textContent = `${title}\n${desc}`;
+      const titleSpan = env.document.createElement('span');
+      titleSpan.textContent = title;
+      const descSpan = env.document.createElement('span');
+      descSpan.textContent = desc;
+      btn.appendChild(titleSpan);
+      btn.appendChild(descSpan);
+      btn.addEventListener('click', () => {
+        const chip = env.document.createElement('span');
+        chip.setAttribute('data-at-mention-chip', 'true');
+        chip.textContent = title;
+        p.appendChild(chip);
+        panel.remove();
+        activePanel = null;
+      });
+      panel.appendChild(btn);
+    }
+    env.document.body.appendChild(panel);
+    activePanel = panel;
+  };
+
+  env.document.execCommand = (cmd, _ui, val) => {
+    if (cmd === 'insertText') {
+      if (val === '@') {
+        // Initial unfiltered panel lists Skills first (description mentions @Gemini Dev and @Executor!)
+        renderPanel([
+          {
+            title: 'ops-memory-rules',
+            desc: 'Use whenever calling @Gemini Dev or @Executor tools, working on local files...',
+          },
+          {
+            title: 'generate-fresh-ideas',
+            desc: 'Use when the user wants fresh content ideas...',
+          },
+        ]);
+      } else if (/executor/i.test(val)) {
+        renderPanel([
+          {
+            title: 'ops-memory-rules',
+            desc: 'Use whenever calling @Gemini Dev or @Executor tools...',
+          },
+          {
+            title: 'Executor',
+            desc: 'Run Executor tools',
+          },
+        ]);
+      } else if (/gemini dev/i.test(val)) {
+        renderPanel([
+          {
+            title: 'ops-memory-rules',
+            desc: 'Use whenever calling @Gemini Dev or @Executor tools...',
+          },
+          {
+            title: 'Gemini Dev',
+            desc: 'Local workspace tools',
+          },
+        ]);
+      }
+      return true;
+    }
+    return true;
+  };
+
+  const res = await env.hookApi.insertQuickMentionTools(['Executor', 'Gemini Dev']);
+  assert.equal(res.ok, true);
+  assert.deepEqual(Array.from(res.inserted), ['Executor', 'Gemini Dev']);
+  const attached = Array.from(env.hookApi.getAttachedMentionTitles(editor));
+  assert.deepEqual(attached, ['executor', 'gemini dev'], 'must attach exact connectors, NEVER ops-memory-rules skill');
 });
