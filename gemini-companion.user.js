@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.27
+// @version      2.2.28
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), AI Auto-Rename (default gemini-flash-lite-latest), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -119,6 +119,7 @@
     cachePrefix: 'gxu_ut_quota_cache_v1_',
     bookmarksPrefix: 'gxu_ut_bookmarks_v1_',
     projectsPrefix: 'gxu_ut_projects_v1_',
+    convModelsPrefix: 'gxu_ut_conv_models_v1_',
   };
 
   const REFRESH_TTL_MS = 45 * 1000;
@@ -2206,6 +2207,100 @@
       html.gxu-autorename-stealth .mat-mdc-dialog-container {
         opacity: 0 !important;
         pointer-events: none !important;
+      }
+
+      @keyframes gxu-toast-spin {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+
+      .gxu-m3-toast {
+        position: fixed;
+        right: 24px;
+        bottom: 24px;
+        z-index: 2147483647;
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 36px;
+        max-width: min(420px, calc(100vw - 32px));
+        padding: 8px 16px;
+        border-radius: 999px;
+        background: var(--gem-sys-color--surface-container-high, #f0f4f9);
+        color: var(--gem-sys-color--on-surface, #1f1f1f);
+        border: 1px solid var(--gem-sys-color--outline-variant, rgba(31, 31, 31, 0.12));
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05);
+        font-family: 'Google Sans', 'Google Sans Text', Roboto, system-ui, -apple-system, sans-serif;
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 1.35;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        transition: opacity 160ms ease, transform 160ms ease;
+      }
+      .gxu-m3-toast[data-clickable="true"] {
+        cursor: pointer;
+      }
+      .gxu-m3-toast[data-clickable="true"]:hover {
+        filter: brightness(0.97);
+      }
+      .gxu-m3-toast[data-state="loading"]::before {
+        content: '';
+        flex: 0 0 14px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        border: 2px solid rgba(26, 115, 232, 0.24);
+        border-top-color: var(--gem-sys-color--primary, #1a73e8);
+        animation: gxu-toast-spin 0.75s linear infinite;
+      }
+      .gxu-m3-toast[data-state="done"]::before {
+        content: '';
+        flex: 0 0 8px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #188038;
+      }
+      .gxu-m3-toast[data-state="error"] {
+        background: var(--gem-sys-color--error-container, #fce8e6);
+        color: var(--gem-sys-color--on-error-container, #8c1d18);
+        border-color: rgba(179, 38, 30, 0.22);
+      }
+      .gxu-m3-toast[data-state="error"]::before {
+        content: '';
+        flex: 0 0 8px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--gem-sys-color--error, #b3261e);
+      }
+      body.dark-theme .gxu-m3-toast,
+      html.dark-theme .gxu-m3-toast {
+        background: var(--gem-sys-color--surface-container-high, #282a2c);
+        color: var(--gem-sys-color--on-surface, #e3e3e3);
+        border-color: rgba(255, 255, 255, 0.12);
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+      }
+      body.dark-theme .gxu-m3-toast[data-state="loading"]::before,
+      html.dark-theme .gxu-m3-toast[data-state="loading"]::before {
+        border-color: rgba(138, 180, 248, 0.25);
+        border-top-color: #8ab4f8;
+      }
+      body.dark-theme .gxu-m3-toast[data-state="done"]::before,
+      html.dark-theme .gxu-m3-toast[data-state="done"]::before {
+        background: #81c995;
+      }
+      body.dark-theme .gxu-m3-toast[data-state="error"],
+      html.dark-theme .gxu-m3-toast[data-state="error"] {
+        background: #601410;
+        color: #f9dedc;
+        border-color: rgba(242, 184, 181, 0.28);
+      }
+      body.dark-theme .gxu-m3-toast[data-state="error"]::before,
+      html.dark-theme .gxu-m3-toast[data-state="error"]::before {
+        background: #f2b8b5;
       }
 
       /* Injected Native 3-Dot Conversation Menu Items:
@@ -4485,7 +4580,7 @@
       return domCmp !== 0 ? domCmp : a.order - b.order;
     });
 
-    return entries.map(({ role, text, el }) => ({
+    const rawItems = entries.map(({ role, text, el }) => ({
       role, text,
       id:
         el.getAttribute?.('data-message-id') ||
@@ -4496,6 +4591,17 @@
         el.parentElement?.id ||
         '',
     }));
+    const idCounts = new Map();
+    for (const item of rawItems) {
+      if (!item.id) continue;
+      const k = `${item.role}:${item.id}`;
+      idCounts.set(k, (idCounts.get(k) || 0) + 1);
+    }
+    return rawItems.map((item) => (
+      item.id && (idCounts.get(`${item.role}:${item.id}`) || 0) > 1
+        ? { ...item, id: '' }
+        : item
+    ));
   }
 
   function getConversationTitle() {
@@ -4553,29 +4659,24 @@
   function mergeExportMessages(previous, next) {
     if (!previous.length) return next.slice();
     if (!next.length) return previous;
-    const containedAt = [];
     for (let start = 0; start <= previous.length - next.length; start++) {
-      if (next.every((message, index) => sameExportMessage(previous[start + index], message))) containedAt.push(start);
+      if (next.every((message, index) => sameExportMessage(previous[start + index], message))) {
+        return previous;
+      }
     }
-    if (containedAt.length > 1 && next.some((message) => !message.id)) {
-      throw new Error('Ambiguous repeated conversation messages');
-    }
-    if (containedAt.length) return previous;
-    const overlaps = [];
     for (let size = Math.min(previous.length, next.length); size > 0; size--) {
-      if (previous.slice(-size).every((message, index) => sameExportMessage(message, next[index]))) overlaps.push(size);
+      if (previous.slice(-size).every((message, index) => sameExportMessage(message, next[index]))) {
+        return previous.concat(next.slice(size));
+      }
     }
-    if (!overlaps.length) throw new Error('Conversation windows do not overlap');
-    if (overlaps.length > 1 && next.slice(0, overlaps[0]).some((message) => !message.id)) {
-      throw new Error('Ambiguous repeated conversation messages');
-    }
-    return previous.concat(next.slice(overlaps[0]));
+    throw new Error('Conversation windows do not overlap');
   }
 
   async function loadFullConversation(scroller, report, options = {}) {
-    const interval = options.interval ?? 400;
-    const idlePolls = options.idlePolls ?? 6;
+    const interval = options.interval ?? 260;
+    const idlePolls = options.idlePolls ?? 4;
     const timeout = options.timeout ?? 180000;
+    const isCancelled = typeof options.isCancelled === 'function' ? options.isCancelled : () => false;
     let deadline = Date.now() + timeout;
     const progress = () => { deadline = Date.now() + timeout; };
     const originalTop = scroller.scrollTop;
@@ -4584,6 +4685,8 @@
     const conversationKey = extractConversationKey();
     const initialMessages = collectConversationMessages();
     const messageKey = (message) => JSON.stringify([message.role, message.id || message.text]);
+    const windowSignature = (list) =>
+      list.map((m) => `${m.role}|${m.id || ''}|${m.text.length}|${m.text.slice(0, 48)}|${m.text.slice(-48)}`).join('\n');
     const seen = new Set(initialMessages.map(messageKey));
     let largestWindow = initialMessages.length;
     const wait = (delay) => new Promise((resolve) => setTimeout(resolve, delay));
@@ -4592,6 +4695,7 @@
       scroller.dispatchEvent?.(new Event('scroll', { bubbles: true }));
     };
     const check = () => {
+      if (isCancelled()) throw new Error('Export cancelled by user');
       if (Date.now() > deadline) throw new Error('Conversation loading timed out');
       if (extractConversationKey() !== conversationKey || scroller.isConnected === false) {
         throw new Error('Conversation changed during export');
@@ -4618,9 +4722,9 @@
         if (messages.length > largestWindow || keys.some((key) => !seen.has(key))) progress();
         largestWindow = Math.max(largestWindow, messages.length);
         for (const key of keys) seen.add(key);
-        const next = JSON.stringify(messages);
+        const next = windowSignature(messages);
         const currentHeight = scroller.scrollHeight;
-        if (next === signature && Math.abs(currentHeight - height) <= 2 && !loading()) {
+        if (next === signature && Math.abs(currentHeight - height) <= 4 && !loading()) {
           stable++;
         } else {
           stable = 0;
@@ -4648,7 +4752,7 @@
         scroller.querySelector(USER_TURN_SELECTOR)?.scrollIntoView?.({ block: 'start' });
         scroll(0);
         const current = await settle();
-        stableTop = top && current.signature === top.signature && Math.abs(current.height - top.height) <= 2
+        stableTop = top && current.signature === top.signature && Math.abs(current.height - top.height) <= 4
           && scroller.scrollTop <= 2 ? stableTop + 1 : 0;
         top = current;
       }
@@ -4671,12 +4775,31 @@
         ({ messages } = await settle());
         let furthestPosition = scroller.scrollTop;
         let stalled = 0;
+        const stepFactors = [0.65, 0.32, 0.16, 0.08];
         while (maxScroll() - scroller.scrollTop > 2) {
           check();
           const before = scroller.scrollTop;
-          scroll(Math.min(maxScroll(), before + Math.max(1, scroller.clientHeight * 0.65)));
-          const { messages: nextMessages } = await settle(Math.min(2, idlePolls), Math.min(interval, 100));
-          messages = mergeExportMessages(messages, nextMessages);
+          let merged = null;
+          let lastMergeErr = null;
+          for (const factor of stepFactors) {
+            const targetTop = Math.min(maxScroll(), before + Math.max(1, scroller.clientHeight * factor));
+            scroll(targetTop);
+            const { messages: nextMessages } = await settle(Math.min(2, idlePolls), Math.min(interval, 100));
+            try {
+              merged = mergeExportMessages(messages, nextMessages);
+              lastMergeErr = null;
+              break;
+            } catch (err) {
+              lastMergeErr = err;
+              if (factor === stepFactors[stepFactors.length - 1] || before + 1 >= maxScroll()) {
+                break;
+              }
+              scroll(before);
+              await wait(Math.min(interval, 40));
+            }
+          }
+          if (lastMergeErr) throw lastMergeErr;
+          messages = merged;
           report(messages.filter((message) => message.role === 'user').length);
           // Browser scroll offsets can be fractional and layout can shrink during hydration.
           if (scroller.scrollTop > before + 0.5 || maxScroll() - scroller.scrollTop <= 2) {
@@ -4685,7 +4808,7 @@
               furthestPosition = scroller.scrollTop;
               progress();
             }
-          } else if (++stalled >= 3) {
+          } else if (++stalled >= 5) {
             throw new Error('Conversation scroller did not advance');
           }
         }
@@ -4710,18 +4833,31 @@
   async function exportConversationMarkdown(options = {}) {
     if (exportInFlight) return null;
     exportInFlight = true;
-    const status = h('div', { role: 'status', 'aria-live': 'polite' });
-    Object.assign(status.style, { position: 'fixed', right: '24px', bottom: '24px', zIndex: '2147483647', padding: '10px 14px', borderRadius: '8px', background: '#303134', color: '#fff', fontSize: '14px' });
+    let cancelled = false;
+    const status = h('div', {
+      id: 'gxu-export-toast',
+      className: 'gxu-m3-toast',
+      role: 'status',
+      'aria-live': 'polite',
+      'data-state': 'loading',
+      'data-clickable': 'true',
+      title: uiText('Click to cancel export', '点击取消导出'),
+    });
+    status.addEventListener('click', () => {
+      if (status.getAttribute('data-state') === 'loading') {
+        cancelled = true;
+      }
+    });
     (document.body || document.documentElement).appendChild(status);
     const report = (count) => {
-      status.textContent = uiText(`Loading full chat (${count} turns)…`, `正在加载完整对话（已加载 ${count} 轮）…`);
+      status.textContent = uiText(`Loading full chat · ${count} turns`, `正在加载完整对话 · ${count} 轮`);
       uiRefs.exportBtn?.setAttribute('title', status.textContent);
     };
     report(0);
     try {
       const scroller = findChatScroller(document.querySelector(USER_TURN_SELECTOR));
       const messages = scroller
-        ? await loadFullConversation(scroller, report, options)
+        ? await loadFullConversation(scroller, report, { ...options, isCancelled: () => cancelled })
         : collectConversationMessages();
       if (!messages.length) throw new Error('Conversation has no exportable messages');
       const md = buildConversationMarkdown(messages);
@@ -4739,10 +4875,22 @@
         uiRefs.exportBtn.setAttribute('data-exported', 'true');
         setTimeout(() => uiRefs.exportBtn?.removeAttribute('data-exported'), 1600);
       }
-      status.remove();
+      const turns = messages.filter((m) => m.role === 'user').length;
+      status.setAttribute('data-state', 'done');
+      status.removeAttribute('data-clickable');
+      status.textContent = uiText(`Exported ${turns} turns`, `已导出 ${turns} 轮对话`);
+      setTimeout(() => status.remove(), 2200);
       return { filename, markdown: md };
     } catch (error) {
+      status.removeAttribute('data-clickable');
+      if (cancelled || error?.message === 'Export cancelled by user') {
+        status.setAttribute('data-state', 'done');
+        status.textContent = uiText('Export cancelled', '已取消导出');
+        setTimeout(() => status.remove(), 2000);
+        return null;
+      }
       console.error('[Gemini Usage Timeline] Export failed:', error);
+      status.setAttribute('data-state', 'error');
       status.textContent = uiText('Could not load the full conversation. Please try again.', '无法加载完整对话，请重试。');
       setTimeout(() => status.remove(), 6000);
       return null;
@@ -5495,6 +5643,157 @@
     })();
 
     return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Per-Conversation Model Memory (e.g. Neon vs Carbon)
+  // ---------------------------------------------------------------------------
+
+  const CONV_MODEL_MEMORY_LIMIT = 250;
+  let modelRestoreInFlight = false;
+  let lastRestoredModelConvKey = '';
+  let modelRestoreTimer = null;
+
+  function normalizeModelMemoryKey(raw) {
+    const cleaned = stripMaterialIconLigatures(String(raw || ''))
+      .replace(/\b(?:low|medium|high|thinking)\b/gi, '')
+      .replace(/[低中高]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+    if (!cleaned || cleaned === 'auto' || cleaned === '自动' || cleaned === '自動') return '';
+    return cleaned;
+  }
+
+  function extractModelOptionLabel(el) {
+    if (!el) return '';
+    const explicit =
+      el.querySelector?.('.mode-title, .gds-label-l, .label, [data-test-id="mode-title"]')?.textContent || '';
+    if (explicit.trim()) return stripMaterialIconLigatures(explicit).trim();
+    const aria = (el.getAttribute?.('aria-label') || '').trim();
+    if (aria) {
+      const head = aria.split(/[,，\n]/)[0] || '';
+      if (head.trim()) return stripMaterialIconLigatures(head).trim();
+    }
+    const firstLine = String(el.innerText || el.textContent || '')
+      .split(/\r?\n/)
+      .map((s) => stripMaterialIconLigatures(s).trim())
+      .find(Boolean) || '';
+    return firstLine;
+  }
+
+  function loadConvModelMap() {
+    const key = STORAGE_KEYS.convModelsPrefix + getProjectAccountKey();
+    try {
+      const parsed = JSON.parse(safeGetStorage(key) || '{}');
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveConvModelForConv(convId, modelLabel) {
+    const id = normalizeConversationId(convId);
+    const label = stripMaterialIconLigatures(String(modelLabel || ''))
+      .replace(/\b(?:low|medium|high|thinking)\b/gi, '')
+      .replace(/[低中高]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const norm = normalizeModelMemoryKey(label);
+    if (!id || !norm) return false;
+    const map = loadConvModelMap();
+    map[id] = { model: label, norm, updatedAt: Date.now() };
+    const entries = Object.entries(map);
+    if (entries.length > CONV_MODEL_MEMORY_LIMIT) {
+      entries.sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
+      const trimmed = {};
+      for (const [k, v] of entries.slice(0, CONV_MODEL_MEMORY_LIMIT)) trimmed[k] = v;
+      safeSetStorage(STORAGE_KEYS.convModelsPrefix + getProjectAccountKey(), JSON.stringify(trimmed));
+    } else {
+      safeSetStorage(STORAGE_KEYS.convModelsPrefix + getProjectAccountKey(), JSON.stringify(map));
+    }
+    return true;
+  }
+
+  function getSavedModelForConv(convId) {
+    const id = normalizeConversationId(convId);
+    if (!id) return null;
+    const entry = loadConvModelMap()[id];
+    if (!entry || !entry.norm) return null;
+    return entry;
+  }
+
+  async function restoreSavedModelForCurrentConv({ force = false } = {}) {
+    if (modelRestoreInFlight || autoHighInFlight || isCurrentlyGenerating()) return false;
+    if (NON_CHAT_PATH_RE.test(location.pathname)) return false;
+    const convKey = extractConversationKey();
+    if (!convKey || isDraftConversationKey(convKey)) return false;
+    const convId = normalizeConversationId(convKey);
+    if (!convId) return false;
+    if (!force && lastRestoredModelConvKey === convId) return false;
+
+    const saved = getSavedModelForConv(convId);
+    if (!saved) {
+      lastRestoredModelConvKey = convId;
+      return false;
+    }
+
+    const btn = findModePickerButton();
+    if (!btn || btn.disabled || btn.getAttribute?.('aria-disabled') === 'true') return false;
+    const currentMeta = extractModeButtonMeta(btn);
+    if (normalizeModelMemoryKey(currentMeta.modelBase) === saved.norm) {
+      lastRestoredModelConvKey = convId;
+      return false;
+    }
+
+    lastRestoredModelConvKey = convId;
+    modelRestoreInFlight = true;
+    document.documentElement?.classList?.add('gxu-auto-thinking-stealth');
+    let switched = false;
+    try {
+      btn.click?.();
+      const menu = await pollForValue(() => {
+        const m = findRootModeMenu(btn);
+        return m && isElementRendered(m) && m.querySelector?.('[role="menuitem"], [role="menuitemradio"]') ? m : null;
+      }, [40, 60, 80, 120]);
+      if (menu) {
+        const modelItems = Array.from(
+          menu.querySelectorAll?.('gem-menu-item[role="menuitemradio"], [role="menuitemradio"], [role="menuitem"]') || []
+        ).filter(isModelOptionItem);
+        const match = modelItems.find((el) => normalizeModelMemoryKey(extractModelOptionLabel(el)) === saved.norm)
+          || modelItems.find((el) => normalizeModelMemoryKey(extractModelOptionLabel(el)).startsWith(saved.norm));
+        if (match && match.getAttribute?.('aria-disabled') !== 'true') {
+          if (match.getAttribute?.('aria-checked') !== 'true') {
+            match.click?.();
+            switched = true;
+            await waitMs(60);
+          }
+        }
+      }
+    } catch {
+      // Ignore transient UI errors
+    } finally {
+      const liveBtn = findModePickerButton() || btn;
+      if (liveBtn.getAttribute?.('aria-expanded') === 'true' || isElementRendered(document.querySelector?.('[data-test-id="gem-mode-menu"]'))) {
+        closeActiveMenuOverlay(liveBtn);
+      }
+      document.documentElement?.classList?.remove('gxu-auto-thinking-stealth');
+      modelRestoreInFlight = false;
+      if (switched) {
+        clearAutoHighForConv(convKey);
+        showCompanionToast(uiText(`Model restored: ${saved.model}`, `已还原模型：${saved.model}`), { durationMs: 1800 });
+        setTimeout(() => ensureHighThinkingLevel(), 260);
+      }
+    }
+    return switched;
+  }
+
+  function scheduleModelRestoreForCurrentConv(delayMs = 240) {
+    clearTimeout(modelRestoreTimer);
+    modelRestoreTimer = setTimeout(() => {
+      modelRestoreTimer = null;
+      restoreSavedModelForCurrentConv();
+    }, delayMs);
   }
 
   // ---------------------------------------------------------------------------
@@ -6317,37 +6616,17 @@
 
   let companionToastTimer = null;
 
-  function showCompanionToast(text, { isError = false, durationMs = 2800 } = {}) {
+  function showCompanionToast(text, { isError = false, loading = false, durationMs = 2800 } = {}) {
     if (!text || !document.body) return;
     let el = document.getElementById('gxu-toast');
     if (!el) {
-      el = h('div', { id: 'gxu-toast', role: 'status', 'aria-live': 'polite' });
-      Object.assign(el.style, {
-        position: 'fixed',
-        left: '50%',
-        bottom: '24px',
-        transform: 'translateX(-50%)',
-        zIndex: '2147483647',
-        maxWidth: 'min(420px, calc(100vw - 32px))',
-        padding: '10px 16px',
-        borderRadius: '20px',
-        fontSize: '13px',
-        fontWeight: '500',
-        lineHeight: '1.35',
-        boxShadow: '0 4px 16px rgba(0,0,0,0.22)',
-        pointerEvents: 'none',
-        transition: 'opacity 160ms ease',
-        whiteSpace: 'nowrap',
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-      });
+      el = h('div', { id: 'gxu-toast', className: 'gxu-m3-toast', role: 'status', 'aria-live': 'polite' });
       document.body.appendChild(el);
     }
-    el.style.background = isError ? '#b3261e' : 'var(--gem-sys-color--inverse-surface, #303134)';
-    el.style.color = isError ? '#ffffff' : 'var(--gem-sys-color--inverse-on-surface, #f1f3f4)';
+    el.setAttribute('data-state', isError ? 'error' : loading ? 'loading' : 'done');
     el.textContent = String(text);
     el.style.opacity = '1';
-    el.style.display = 'block';
+    el.style.display = 'inline-flex';
     clearTimeout(companionToastTimer);
     companionToastTimer = setTimeout(() => {
       if (el) {
@@ -6403,7 +6682,7 @@
     }
 
     markAutoRenameAttempted(targetId, 'pending');
-    if (force) showCompanionToast(uiText('AI renaming…', '正在 AI 重命名…'), { durationMs: 12000 });
+    if (force) showCompanionToast(uiText('AI renaming…', '正在 AI 重命名…'), { loading: true, durationMs: 12000 });
     try {
       const newTitle = await generateAiConversationTitle(cfg, promptText, replyText);
       if (!newTitle || normalizeTitleCompareText(newTitle) === normalizeTitleCompareText(currentTitle)) {
@@ -9901,6 +10180,11 @@
     const nowGenerating = Boolean(findStopControl());
     if (nowGenerating && !isGenerating) {
       isGenerating = true;
+      const convKey = extractConversationKey();
+      if (convKey && !isDraftConversationKey(convKey)) {
+        const btn = findModePickerButton();
+        if (btn) saveConvModelForConv(convKey, extractModeButtonMeta(btn).modelBase);
+      }
     } else if (!nowGenerating && isGenerating) {
       isGenerating = false;
       setTimeout(() => refreshQuota({ force: true }), 1200);
@@ -11226,6 +11510,10 @@
     }
 
     resetAutoHighForNavigation(450);
+    lastRestoredModelConvKey = '';
+    if (nextConvKey && !isDraftConversationKey(nextConvKey)) {
+      scheduleModelRestoreForCurrentConv(220);
+    }
 
     const nextAccount = getAccountIndex(lastHref);
     if (nextAccount !== prevAccount) {
@@ -11602,7 +11890,13 @@
         const radio = target?.closest?.('gem-menu-item[role="menuitemradio"], [role="menuitemradio"]');
         if (radio) {
           if (isModelOptionItem(radio)) {
-            clearAutoHighForConv(extractConversationKey());
+            const convKey = extractConversationKey();
+            const chosenLabel = extractModelOptionLabel(radio);
+            if (convKey && !isDraftConversationKey(convKey) && chosenLabel) {
+              saveConvModelForConv(convKey, chosenLabel);
+              lastRestoredModelConvKey = normalizeConversationId(convKey);
+            }
+            clearAutoHighForConv(convKey);
             resetAutoHighForNavigation(220);
             return;
           }
@@ -11739,6 +12033,10 @@
       renameConversationNatively,
       runAiRenameForConversation,
       openAutoRenameModal,
+      normalizeModelMemoryKey,
+      saveConvModelForConv,
+      getSavedModelForConv,
+      restoreSavedModelForCurrentConv,
     });
   }
 

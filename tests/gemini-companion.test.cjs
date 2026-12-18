@@ -512,12 +512,12 @@ function createMiniDOM({
   return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.27 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.28 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.27/);
-  assert.match(metaSource, /@version\s+2\.2\.27/);
+  assert.match(scriptSource, /@version\s+2\.2\.28/);
+  assert.match(metaSource, /@version\s+2\.2\.28/);
   assert.match(scriptSource, /@grant\s+unsafeWindow/);
   assert.match(metaSource, /@grant\s+unsafeWindow/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
@@ -3484,4 +3484,95 @@ test('v2.2.27 quick @ never matches a Skill whose description mentions @Executor
   assert.deepEqual(Array.from(res.inserted), ['Executor', 'Gemini Dev']);
   const attached = Array.from(env.hookApi.getAttachedMentionTitles(editor));
   assert.deepEqual(attached, ['executor', 'gemini dev'], 'must attach exact connectors, NEVER ops-memory-rules skill');
+});
+
+test('v2.2.28 remembers per-conversation model (Neon vs Carbon) and restores it stealthily on chat switch', async () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/app/convCarbon999999' });
+  let currentModel = 'Neon';
+  const pickerBtn = env.document.createElement('button');
+  pickerBtn.setAttribute('data-test-id', 'bard-mode-menu-button');
+  pickerBtn.textContent = currentModel;
+  pickerBtn.setAttribute('aria-label', `Selected model: ${currentModel}`);
+
+  let activeMenu = null;
+  pickerBtn.addEventListener('click', () => {
+    if (activeMenu) activeMenu.remove();
+    const menu = env.document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('data-test-id', 'gem-mode-menu');
+    for (const name of ['Neon', 'Carbon']) {
+      const item = env.document.createElement('button');
+      item.setAttribute('role', 'menuitemradio');
+      item.setAttribute('data-mode-id', name.toLowerCase());
+      item.setAttribute('aria-checked', currentModel === name ? 'true' : 'false');
+      item.textContent = name;
+      item.addEventListener('click', () => {
+        currentModel = name;
+        pickerBtn.textContent = name;
+        pickerBtn.setAttribute('aria-label', `Selected model: ${name}`);
+        menu.remove();
+        activeMenu = null;
+      });
+      menu.appendChild(item);
+    }
+    env.document.body.appendChild(menu);
+    activeMenu = menu;
+  });
+  env.document.body.appendChild(pickerBtn);
+
+  // Record Carbon for convCarbon999999 and Neon for convNeon111111
+  assert.equal(env.hookApi.saveConvModelForConv('convCarbon999999', 'Carbon High'), true);
+  assert.equal(env.hookApi.saveConvModelForConv('convNeon111111', 'Neon'), true);
+  assert.equal(env.hookApi.getSavedModelForConv('convCarbon999999')?.norm, 'carbon');
+  assert.equal(env.hookApi.getSavedModelForConv('convNeon111111')?.norm, 'neon');
+
+  // While picker is currently on Neon, restoring convCarbon999999 switches it to Carbon
+  const switched = await env.hookApi.restoreSavedModelForCurrentConv({ force: true });
+  assert.equal(switched, true);
+  assert.equal(currentModel, 'Carbon', 'stealthily switches picker to saved model Carbon');
+  assert.equal(env.document.documentElement.classList.contains('gxu-auto-thinking-stealth'), false);
+  const toast = env.document.getElementById('gxu-toast');
+  assert.ok(toast && toast.className.includes('gxu-m3-toast'), 'uses unified M3 pill toast');
+});
+
+test('v2.2.28 export uses adaptive step-back on tight virtual windows, tolerates repeated short prompts, and renders M3 pill toast', async () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/app/longchat123456' });
+  const scroller = env.scroller;
+  scroller.clientHeight = 500;
+  scroller.scrollHeight = 2000;
+  scroller.scrollTop = 1500;
+  const totalTurns = 20;
+  // Tight 3-turn virtual window: 0.65 * 500 = 325px skips >3 turns and misses overlap,
+  // while adaptive step-back (0.32 -> 160px) lands cleanly with overlap!
+  let scrollEvents = 0;
+  const render = () => {
+    scrollEvents++;
+    const startIdx = Math.min(totalTurns - 3, Math.max(0, Math.floor((scroller.scrollTop / 1500) * (totalTurns - 3))));
+    const nodes = [];
+    for (let i = startIdx; i < startIdx + 3; i++) {
+      const turn = env.document.createElement('user-query');
+      const line = env.document.createElement('p');
+      line.className = 'query-text-line';
+      line.textContent = i === 5 || i === 6 || i === 12 ? '继续' : `Turn ${i + 1}`;
+      turn.appendChild(line);
+      nodes.push(turn);
+      const reply = env.document.createElement('model-response');
+      const md = env.document.createElement('div');
+      md.className = 'markdown';
+      md.textContent = `Reply ${i + 1}`;
+      reply.appendChild(md);
+      nodes.push(reply);
+    }
+    scroller.replaceChildren(...nodes);
+  };
+  render();
+  scroller.addEventListener('scroll', render);
+
+  const result = await env.hookApi.exportConversationMarkdown({ interval: 3, idlePolls: 1, timeout: 5000 });
+  assert.ok(result, 'adaptive step-back succeeds on tight virtual window with repeated short prompts');
+  const gotUsers = exportedUserTexts(result.markdown);
+  assert.equal(gotUsers.length, totalTurns, `expected ${totalTurns} turns, got ${gotUsers.length} (scrollEvents=${scrollEvents}, top=${scroller.scrollTop}): ${gotUsers.join(', ')}`);
+  const exportToast = env.document.getElementById('gxu-export-toast');
+  assert.ok(exportToast && exportToast.className.includes('gxu-m3-toast'), 'export uses M3 pill toast');
+  assert.equal(exportToast.getAttribute('data-state'), 'done');
 });
