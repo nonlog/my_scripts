@@ -512,12 +512,12 @@ function createMiniDOM({
   return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.29 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.30 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.29/);
-  assert.match(metaSource, /@version\s+2\.2\.29/);
+  assert.match(scriptSource, /@version\s+2\.2\.30/);
+  assert.match(metaSource, /@version\s+2\.2\.30/);
   assert.match(scriptSource, /@grant\s+unsafeWindow/);
   assert.match(metaSource, /@grant\s+unsafeWindow/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
@@ -3616,4 +3616,14 @@ test('v2.2.29 Auto Thinking pill opens M3 dropdown menu to pick both default mod
   keepOpt.click();
   assert.equal(env.hookApi.getDefaultModelPreference(), '');
   assert.equal(label.textContent, 'Auto: OFF');
+
+  // Verify SVG icons in #gxu-auto-high-btn and #gxu-auto-high-menu use explicit width/height + class attr (never SVGAnimatedString className!)
+  const caretSvg = btn.querySelector('svg');
+  assert.equal(caretSvg.getAttribute('class'), 'gxu-auto-caret');
+  assert.equal(caretSvg.getAttribute('width'), '12');
+  assert.equal(caretSvg.getAttribute('height'), '12');
+  const checkSvg = menu.querySelector('svg');
+  assert.equal(checkSvg.getAttribute('class'), 'gxu-lang-check');
+  assert.equal(checkSvg.getAttribute('width'), '14');
+  assert.equal(checkSvg.getAttribute('height'), '14');
 });

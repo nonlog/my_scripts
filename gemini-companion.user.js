@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.29
+// @version      2.2.30
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), AI Auto-Rename (default gemini-flash-lite-latest), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -1642,10 +1642,10 @@
         position: absolute;
         bottom: calc(100% + 6px);
         right: 0;
-        min-width: 188px;
-        max-height: 320px;
+        min-width: 196px;
+        max-height: 360px;
         overflow-y: auto;
-        padding: 6px 4px;
+        padding: 6px;
         border-radius: 14px;
         background: var(--gxu-surface);
         border: 1px solid var(--gxu-border);
@@ -1667,7 +1667,7 @@
       }
 
       .gxu-auto-menu-header {
-        padding: 4px 10px 3px;
+        padding: 4px 8px 3px;
         font-size: 11px;
         font-weight: 600;
         letter-spacing: 0.02em;
@@ -1677,20 +1677,58 @@
 
       .gxu-auto-menu-divider {
         height: 1px;
-        margin: 4px 8px;
+        margin: 5px 6px;
         background: var(--gxu-border);
+      }
+
+      .gxu-auto-seg-row {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 3px;
+        padding: 2px 4px 2px;
+      }
+
+      .gxu-auto-seg-btn {
+        border: 1px solid var(--gxu-border);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--gxu-text-secondary);
+        font-family: var(--gxu-font);
+        font-size: 11px;
+        font-weight: 500;
+        line-height: 1.2;
+        padding: 5px 4px;
+        cursor: pointer;
+        text-align: center;
+        white-space: nowrap;
+        transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+      }
+
+      .gxu-auto-seg-btn:hover {
+        background: var(--gxu-surface-hover);
+        color: var(--gxu-text-primary);
+      }
+
+      .gxu-auto-seg-btn[data-selected="true"] {
+        background: var(--gxu-tonal-bg);
+        color: var(--gxu-tonal-text);
+        border-color: var(--gxu-accent);
+        font-weight: 600;
       }
 
       #gxu-auto-high-btn {
         display: inline-flex;
         align-items: center;
         gap: 4px;
+        white-space: nowrap;
+        flex-shrink: 0;
       }
 
       #gxu-auto-high-btn .gxu-auto-caret {
         width: 12px;
         height: 12px;
-        opacity: 0.8;
+        flex: 0 0 12px;
+        opacity: 0.85;
         transition: transform 140ms ease;
       }
 
@@ -1715,6 +1753,7 @@
         padding: 6px 10px;
         cursor: pointer;
         text-align: left;
+        white-space: nowrap;
         box-sizing: border-box;
         transition: background-color 120ms ease, color 120ms ease;
       }
@@ -1729,7 +1768,9 @@
       }
 
       .gxu-lang-check {
-        flex: 0 0 auto;
+        width: 14px;
+        height: 14px;
+        flex: 0 0 14px;
         opacity: 0;
       }
 
@@ -3519,7 +3560,9 @@
     const autoHighCaret = svg(
       'svg',
       {
-        className: 'gxu-auto-caret',
+        class: 'gxu-auto-caret',
+        width: '12',
+        height: '12',
         viewBox: '0 0 24 24',
         fill: 'none',
         stroke: 'currentColor',
@@ -3568,7 +3611,9 @@
         svg(
           'svg',
           {
-            className: 'gxu-lang-check',
+            class: 'gxu-lang-check',
+            width: '14',
+            height: '14',
             viewBox: '0 0 24 24',
             fill: 'none',
             stroke: 'currentColor',
@@ -3637,32 +3682,30 @@
 
       autoHighMenu.appendChild(h('div', { className: 'gxu-auto-menu-divider' }));
 
-      // 2. Thinking Level section
+      // 2. Thinking Level section (compact 4-pill row)
       autoHighMenu.appendChild(
         h('div', { className: 'gxu-auto-menu-header', textContent: uiText('Thinking level', '思考强度') })
       );
       const levelOptions = [
         { value: 'high', label: uiText('High', '高') },
-        { value: 'medium', label: uiText('Medium', '中') },
+        { value: 'medium', label: uiText('Med', '中') },
         { value: 'low', label: uiText('Low', '低') },
-        { value: 'off', label: uiText('Off', '关闭') },
+        { value: 'off', label: uiText('Off', '关') },
       ];
+      const segRow = h('div', { className: 'gxu-auto-seg-row' });
       for (const opt of levelOptions) {
         const isSel = curLevel === opt.value;
-        const row = h(
-          'button',
-          {
-            type: 'button',
-            className: 'gxu-lang-option',
-            role: 'menuitemradio',
-            'data-section': 'thinking',
-            'data-value': opt.value,
-            'data-selected': isSel ? 'true' : 'false',
-            'aria-checked': isSel ? 'true' : 'false',
-          },
-          [h('span', { textContent: opt.label }), makeCheck()]
-        );
-        row.addEventListener('click', (e) => {
+        const pill = h('button', {
+          type: 'button',
+          className: 'gxu-auto-seg-btn',
+          role: 'menuitemradio',
+          'data-section': 'thinking',
+          'data-value': opt.value,
+          'data-selected': isSel ? 'true' : 'false',
+          'aria-checked': isSel ? 'true' : 'false',
+          textContent: opt.label,
+        });
+        pill.addEventListener('click', (e) => {
           e.stopPropagation();
           setAutoThinkingLevel(opt.value);
           syncWorkspaceModeUI();
@@ -3674,8 +3717,9 @@
             ensureHighThinkingLevel();
           }
         });
-        autoHighMenu.appendChild(row);
+        segRow.appendChild(pill);
       }
+      autoHighMenu.appendChild(segRow);
     };
 
     const setAutoHighMenuOpen = (open) => {
