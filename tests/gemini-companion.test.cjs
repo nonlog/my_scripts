@@ -512,12 +512,12 @@ function createMiniDOM({
   return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.28 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.29 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.28/);
-  assert.match(metaSource, /@version\s+2\.2\.28/);
+  assert.match(scriptSource, /@version\s+2\.2\.29/);
+  assert.match(metaSource, /@version\s+2\.2\.29/);
   assert.match(scriptSource, /@grant\s+unsafeWindow/);
   assert.match(metaSource, /@grant\s+unsafeWindow/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
@@ -3575,4 +3575,45 @@ test('v2.2.28 export uses adaptive step-back on tight virtual windows, tolerates
   const exportToast = env.document.getElementById('gxu-export-toast');
   assert.ok(exportToast && exportToast.className.includes('gxu-m3-toast'), 'export uses M3 pill toast');
   assert.equal(exportToast.getAttribute('data-state'), 'done');
+});
+
+test('v2.2.29 Auto Thinking pill opens M3 dropdown menu to pick both default model and thinking level (High/Medium/Low/Off)', async () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/app' });
+  const btn = env.document.getElementById('gxu-auto-high-btn');
+  const menu = env.document.getElementById('gxu-auto-high-menu');
+  const label = env.document.getElementById('gxu-auto-high-label');
+  assert.ok(btn && menu && label, 'mounts #gxu-auto-high-btn, #gxu-auto-high-menu, and #gxu-auto-high-label');
+  assert.equal(menu.getAttribute('data-open'), 'false');
+
+  // Clicking opens dropdown instead of cycling
+  btn.click();
+  assert.equal(menu.getAttribute('data-open'), 'true');
+  const modelOpts = Array.from(menu.querySelectorAll('[data-section="model"]'));
+  const thinkingOpts = Array.from(menu.querySelectorAll('[data-section="thinking"]'));
+  assert.ok(modelOpts.some((el) => el.getAttribute('data-value') === 'Neon'), 'lists Neon in Default model section');
+  assert.ok(modelOpts.some((el) => el.getAttribute('data-value') === 'Carbon'), 'lists Carbon in Default model section');
+  assert.deepEqual(
+    thinkingOpts.map((el) => el.getAttribute('data-value')),
+    ['high', 'medium', 'low', 'off'],
+    'lists High, Medium, Low, Off in Thinking level section'
+  );
+
+  // Select Carbon + Low
+  const carbonOpt = modelOpts.find((el) => el.getAttribute('data-value') === 'Carbon');
+  carbonOpt.click();
+  assert.equal(env.hookApi.getDefaultModelPreference(), 'Carbon');
+  assert.equal(label.textContent, 'Carbon · High');
+
+  const lowOpt = Array.from(menu.querySelectorAll('[data-section="thinking"]')).find((el) => el.getAttribute('data-value') === 'low');
+  lowOpt.click();
+  assert.equal(label.textContent, 'Carbon · Low');
+
+  const offOpt = Array.from(menu.querySelectorAll('[data-section="thinking"]')).find((el) => el.getAttribute('data-value') === 'off');
+  offOpt.click();
+  assert.equal(label.textContent, 'Carbon');
+
+  const keepOpt = Array.from(menu.querySelectorAll('[data-section="model"]')).find((el) => el.getAttribute('data-value') === '');
+  keepOpt.click();
+  assert.equal(env.hookApi.getDefaultModelPreference(), '');
+  assert.equal(label.textContent, 'Auto: OFF');
 });

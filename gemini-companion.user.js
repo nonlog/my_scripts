@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.28
+// @version      2.2.29
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), AI Auto-Rename (default gemini-flash-lite-latest), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -107,7 +107,8 @@
     sig: 'gxu_ut_query_sig_v1',
     mode: 'gxu_ut_display_mode_v1', // 'used' | 'remaining'
     language: 'gxu_ut_language_v1', // 'auto' | 'zh' | 'en'
-    autoHigh: 'gxu_ut_auto_high_thinking_v1', // '1' | '0'
+    autoHigh: 'gxu_ut_auto_high_thinking_v1', // 'high' | 'medium' | 'low' | 'off'
+    defaultModel: 'gxu_ut_default_model_v1', // '' | 'Neon' | 'Carbon' | ...
     replaceNotebooks: 'gxu_ut_replace_notebooks_v1', // '1' | '0'
     compactTopNav: 'gxu_ut_compact_top_nav_v1', // '1' | '0'
     quickMentionEnabled: 'gxu_ut_quick_mention_enabled_v1', // '1' | '0'
@@ -1629,6 +1630,72 @@
         opacity: 1;
         transform: translateX(-50%) translateY(0) scale(1);
         pointer-events: auto;
+      }
+
+      .gxu-auto-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+      }
+
+      .gxu-auto-menu {
+        position: absolute;
+        bottom: calc(100% + 6px);
+        right: 0;
+        min-width: 188px;
+        max-height: 320px;
+        overflow-y: auto;
+        padding: 6px 4px;
+        border-radius: 14px;
+        background: var(--gxu-surface);
+        border: 1px solid var(--gxu-border);
+        box-shadow: var(--gxu-shadow);
+        z-index: 2220;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        opacity: 0;
+        transform: translateY(4px) scale(0.97);
+        pointer-events: none;
+        transition: opacity 130ms ease, transform 140ms cubic-bezier(0.2, 0, 0, 1);
+      }
+
+      .gxu-auto-menu[data-open="true"] {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        pointer-events: auto;
+      }
+
+      .gxu-auto-menu-header {
+        padding: 4px 10px 3px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--gxu-text-muted);
+        user-select: none;
+      }
+
+      .gxu-auto-menu-divider {
+        height: 1px;
+        margin: 4px 8px;
+        background: var(--gxu-border);
+      }
+
+      #gxu-auto-high-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      #gxu-auto-high-btn .gxu-auto-caret {
+        width: 12px;
+        height: 12px;
+        opacity: 0.8;
+        transition: transform 140ms ease;
+      }
+
+      #gxu-auto-high-btn[data-open="true"] .gxu-auto-caret {
+        transform: rotate(180deg);
       }
 
       .gxu-lang-option {
@@ -3444,19 +3511,184 @@
       textContent: uiText('Chat', '对话'),
     });
     const initAutoLevel = getAutoThinkingLevel();
-    const autoHighBtn = h('button', {
-      type: 'button',
-      className: 'gxu-pop-toggle',
-      id: 'gxu-auto-high-btn',
-      'data-enabled': initAutoLevel !== 'off' ? 'true' : 'false',
-      'data-level': initAutoLevel,
-      'data-workspace-mode': 'chat',
-      title: uiText(
-        'Click to cycle Auto Thinking level in Chat mode (High → Medium → Off)',
-        '点击切换对话模式自动思考级别（高 → 中 → 关）'
-      ),
-      textContent: formatAutoThinkingLabel(initAutoLevel),
+    const initDefaultModel = getDefaultModelPreference();
+    const autoHighLabel = h('span', {
+      id: 'gxu-auto-high-label',
+      textContent: formatAutoThinkingLabel(initAutoLevel, initDefaultModel),
     });
+    const autoHighCaret = svg(
+      'svg',
+      {
+        className: 'gxu-auto-caret',
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '2.2',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'aria-hidden': 'true',
+      },
+      [svg('polyline', { points: '6 9 12 15 18 9' })]
+    );
+    const autoHighBtn = h(
+      'button',
+      {
+        type: 'button',
+        className: 'gxu-pop-toggle',
+        id: 'gxu-auto-high-btn',
+        'aria-haspopup': 'menu',
+        'aria-expanded': 'false',
+        'data-open': 'false',
+        'data-enabled': initAutoLevel !== 'off' || Boolean(initDefaultModel) ? 'true' : 'false',
+        'data-level': initAutoLevel,
+        'data-model': initDefaultModel,
+        'data-workspace-mode': 'chat',
+        title: uiText(
+          'Select default model and auto thinking level',
+          '选择默认模型与自动思考强度'
+        ),
+      },
+      [autoHighLabel, autoHighCaret]
+    );
+    const autoHighMenu = h('div', {
+      className: 'gxu-auto-menu',
+      id: 'gxu-auto-high-menu',
+      role: 'menu',
+      'data-open': 'false',
+    });
+    const autoHighWrap = h('div', { className: 'gxu-auto-wrap', id: 'gxu-auto-high-wrap' }, [autoHighBtn, autoHighMenu]);
+
+    let autoHighMenuOpen = false;
+    const renderAutoHighMenu = () => {
+      clearChildren(autoHighMenu);
+      const curModel = getDefaultModelPreference();
+      const curLevel = getAutoThinkingLevel();
+
+      const makeCheck = () =>
+        svg(
+          'svg',
+          {
+            className: 'gxu-lang-check',
+            viewBox: '0 0 24 24',
+            fill: 'none',
+            stroke: 'currentColor',
+            'stroke-width': '2.4',
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round',
+            'aria-hidden': 'true',
+          },
+          [svg('polyline', { points: '20 6 9 17 4 12' })]
+        );
+
+      // 1. Default Model section
+      autoHighMenu.appendChild(
+        h('div', { className: 'gxu-auto-menu-header', textContent: uiText('Default model', '默认模型') })
+      );
+      const detectedModel = (() => {
+        const btn = findModePickerButton();
+        const base = btn ? extractModeButtonMeta(btn).modelBase : '';
+        return normalizeModelMemoryKey(base) ? base : '';
+      })();
+      const modelCandidates = [];
+      const seenModels = new Set();
+      const pushModel = (val, label) => {
+        const key = val ? normalizeModelMemoryKey(val) : '';
+        if (val && (!key || seenModels.has(key))) return;
+        if (key) seenModels.add(key);
+        modelCandidates.push({ value: val, label });
+      };
+      pushModel('', uiText('Keep current', '跟随当前'));
+      if (detectedModel) pushModel(detectedModel, detectedModel);
+      if (curModel) pushModel(curModel, curModel);
+      for (const preset of DEFAULT_MODEL_PRESETS) pushModel(preset, preset);
+
+      for (const opt of modelCandidates) {
+        const isSel = opt.value
+          ? normalizeModelMemoryKey(curModel) === normalizeModelMemoryKey(opt.value)
+          : !curModel;
+        const row = h(
+          'button',
+          {
+            type: 'button',
+            className: 'gxu-lang-option',
+            role: 'menuitemradio',
+            'data-section': 'model',
+            'data-value': opt.value,
+            'data-selected': isSel ? 'true' : 'false',
+            'aria-checked': isSel ? 'true' : 'false',
+          },
+          [h('span', { textContent: opt.label }), makeCheck()]
+        );
+        row.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setDefaultModelPreference(opt.value);
+          syncWorkspaceModeUI();
+          renderAutoHighMenu();
+          if (opt.value) {
+            const convKey = extractConversationKey();
+            if (convKey && !isDraftConversationKey(convKey)) {
+              saveConvModelForConv(convKey, opt.value);
+            }
+            applyModelSelectionStealth(opt.value);
+          }
+        });
+        autoHighMenu.appendChild(row);
+      }
+
+      autoHighMenu.appendChild(h('div', { className: 'gxu-auto-menu-divider' }));
+
+      // 2. Thinking Level section
+      autoHighMenu.appendChild(
+        h('div', { className: 'gxu-auto-menu-header', textContent: uiText('Thinking level', '思考强度') })
+      );
+      const levelOptions = [
+        { value: 'high', label: uiText('High', '高') },
+        { value: 'medium', label: uiText('Medium', '中') },
+        { value: 'low', label: uiText('Low', '低') },
+        { value: 'off', label: uiText('Off', '关闭') },
+      ];
+      for (const opt of levelOptions) {
+        const isSel = curLevel === opt.value;
+        const row = h(
+          'button',
+          {
+            type: 'button',
+            className: 'gxu-lang-option',
+            role: 'menuitemradio',
+            'data-section': 'thinking',
+            'data-value': opt.value,
+            'data-selected': isSel ? 'true' : 'false',
+            'aria-checked': isSel ? 'true' : 'false',
+          },
+          [h('span', { textContent: opt.label }), makeCheck()]
+        );
+        row.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setAutoThinkingLevel(opt.value);
+          syncWorkspaceModeUI();
+          renderAutoHighMenu();
+          if (opt.value !== 'off') {
+            autoHighDoneScopes.clear();
+            autoHighUserOverrides.clear();
+            autoHighAttempts.clear();
+            ensureHighThinkingLevel();
+          }
+        });
+        autoHighMenu.appendChild(row);
+      }
+    };
+
+    const setAutoHighMenuOpen = (open) => {
+      autoHighMenuOpen = Boolean(open);
+      if (autoHighMenuOpen) {
+        setLanguageMenuOpen(false);
+        renderAutoHighMenu();
+      }
+      const flag = autoHighMenuOpen ? 'true' : 'false';
+      setAttrIfChanged(autoHighBtn, 'data-open', flag);
+      setAttrIfChanged(autoHighBtn, 'aria-expanded', flag);
+      setAttrIfChanged(autoHighMenu, 'data-open', flag);
+    };
 
     popoverEl = h('div', { className: 'gxu-quota-popover', id: 'gxu-quota-popover' }, [
       h('div', { className: 'gxu-pop-header' }, [
@@ -3485,7 +3717,7 @@
       h('div', { className: 'gxu-pop-footer' }, [
         popUpdated,
         languageWrap,
-        autoHighBtn,
+        autoHighWrap,
       ]),
     ]);
 
@@ -3513,6 +3745,11 @@
       popUpdated,
       exportBtn,
       autoHighBtn,
+      autoHighLabel,
+      autoHighMenu,
+      autoHighWrap,
+      setAutoHighMenuOpen,
+      isAutoHighMenuOpen: () => autoHighMenuOpen,
       workspaceModePill,
     };
 
@@ -3566,23 +3803,15 @@
 
     autoHighBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const cur = getAutoThinkingLevel();
-      const next = cur === 'high' ? 'medium' : cur === 'medium' ? 'off' : 'high';
-      setAutoThinkingLevel(next);
-      autoHighBtn.setAttribute('data-enabled', next !== 'off' ? 'true' : 'false');
-      autoHighBtn.setAttribute('data-level', next);
-      autoHighBtn.textContent = formatAutoThinkingLabel(next);
-      if (next !== 'off') {
-        autoHighDoneScopes.clear();
-        autoHighUserOverrides.clear();
-        autoHighAttempts.clear();
-        ensureHighThinkingLevel();
-      }
+      setAutoHighMenuOpen(!autoHighMenuOpen);
     });
 
     const closeOnOutsidePress = (e) => {
       if (!popoverOpen) return;
       const target = e?.target;
+      if (autoHighMenuOpen && target && !autoHighWrap?.contains?.(target)) {
+        setAutoHighMenuOpen(false);
+      }
       if (target && (badgeEl?.contains?.(target) || popoverEl?.contains?.(target))) {
         return;
       }
@@ -3590,6 +3819,10 @@
     };
     document.addEventListener('pointerdown', closeOnOutsidePress, true);
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && autoHighMenuOpen) {
+        setAutoHighMenuOpen(false);
+        return;
+      }
       if (e.key === 'Escape' && languageMenuOpen) {
         setLanguageMenuOpen(false);
         return;
@@ -3661,6 +3894,7 @@
       refreshQuota({ force: false });
     } else {
       uiRefs.setLanguageMenuOpen?.(false);
+      uiRefs.setAutoHighMenuOpen?.(false);
     }
   }
 
@@ -5092,9 +5326,12 @@
   let lastObservedConvKey = '';
   let lastObservedWorkspaceMode = 'chat';
 
+  const DEFAULT_MODEL_PRESETS = ['Neon', 'Carbon', 'Pro', 'Flash', 'Thinking'];
+
   function normalizeAutoThinkingLevel(raw) {
     const val = String(raw ?? '').trim().toLowerCase();
     if (val === '0' || val === 'false' || val === 'off' || val === 'none') return 'off';
+    if (val === 'low') return 'low';
     if (val === 'medium' || val === 'med' || val === 'mid') return 'medium';
     return 'high';
   }
@@ -5110,8 +5347,34 @@
     safeSetStorage(STORAGE_KEYS.autoHigh, norm);
   }
 
-  function formatAutoThinkingLabel(level) {
+  function getDefaultModelPreference() {
+    const raw = String(safeGetStorage(STORAGE_KEYS.defaultModel) || '').trim();
+    return normalizeModelMemoryKey(raw) ? raw : '';
+  }
+
+  function setDefaultModelPreference(model) {
+    const clean = stripMaterialIconLigatures(String(model || ''))
+      .replace(/\b(?:low|medium|high|thinking)\b/gi, '')
+      .replace(/[低中高]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    safeSetStorage(STORAGE_KEYS.defaultModel, normalizeModelMemoryKey(clean) ? clean : '');
+  }
+
+  function formatAutoThinkingLabel(level, defaultModel = getDefaultModelPreference()) {
+    const model = String(defaultModel || '').trim();
+    if (model) {
+      if (level === 'off') return model;
+      const lvlTag =
+        level === 'medium'
+          ? uiText('Med', '中')
+          : level === 'low'
+            ? uiText('Low', '低')
+            : uiText('High', '高');
+      return `${model} · ${lvlTag}`;
+    }
     if (level === 'medium') return uiText('Auto: Medium', '自动思考：中');
+    if (level === 'low') return uiText('Auto: Low', '自动思考：低');
     if (level === 'off') return uiText('Auto: OFF', '自动思考：关');
     return uiText('Auto: High', '自动思考：高');
   }
@@ -5264,16 +5527,20 @@
     }
     if (uiRefs.autoHighBtn) {
       const level = getAutoThinkingLevel();
+      const defModel = getDefaultModelPreference();
       setAttrIfChanged(uiRefs.autoHighBtn, 'data-workspace-mode', mode);
       setAttrIfChanged(uiRefs.autoHighBtn, 'data-level', level);
-      setAttrIfChanged(uiRefs.autoHighBtn, 'data-enabled', level !== 'off' ? 'true' : 'false');
-      uiRefs.autoHighBtn.textContent = formatAutoThinkingLabel(level);
+      setAttrIfChanged(uiRefs.autoHighBtn, 'data-model', defModel);
+      setAttrIfChanged(uiRefs.autoHighBtn, 'data-enabled', level !== 'off' || Boolean(defModel) ? 'true' : 'false');
+      if (uiRefs.autoHighLabel) {
+        uiRefs.autoHighLabel.textContent = formatAutoThinkingLabel(level, defModel);
+      } else {
+        uiRefs.autoHighBtn.textContent = formatAutoThinkingLabel(level, defModel);
+      }
       setAttrIfChanged(
         uiRefs.autoHighBtn,
         'title',
-        mode === 'task'
-          ? uiText('Task mode has no thinking-level menu (Auto Thinking applies in Chat mode)', '任务模式没有思考级别菜单（仅在对话模式中自动切换）')
-          : uiText('Click to cycle Auto Thinking level in Chat mode (High → Medium → Off)', '点击切换对话模式自动思考级别（高 → 中 → 关）')
+        uiText('Select default model and auto thinking level', '选择默认模型与自动思考强度')
       );
     }
     return mode;
@@ -5537,7 +5804,9 @@
     const subTriggerAlreadyRe =
       targetLevel === 'medium'
         ? /thinking\s*level\s+medium\b|思考[^\n]*中/i
-        : /thinking\s*level\s+high\b|思考[^\n]*高/i;
+        : targetLevel === 'low'
+          ? /thinking\s*level\s+low\b|思考[^\n]*低/i
+          : /thinking\s*level\s+high\b|思考[^\n]*高/i;
 
     (async () => {
       let outcome = 'retry';
@@ -5723,30 +5992,14 @@
     return entry;
   }
 
-  async function restoreSavedModelForCurrentConv({ force = false } = {}) {
-    if (modelRestoreInFlight || autoHighInFlight || isCurrentlyGenerating()) return false;
-    if (NON_CHAT_PATH_RE.test(location.pathname)) return false;
-    const convKey = extractConversationKey();
-    if (!convKey || isDraftConversationKey(convKey)) return false;
-    const convId = normalizeConversationId(convKey);
-    if (!convId) return false;
-    if (!force && lastRestoredModelConvKey === convId) return false;
-
-    const saved = getSavedModelForConv(convId);
-    if (!saved) {
-      lastRestoredModelConvKey = convId;
-      return false;
-    }
-
+  async function applyModelSelectionStealth(targetModelLabel, { silentToast = false } = {}) {
+    const targetNorm = normalizeModelMemoryKey(targetModelLabel);
+    if (!targetNorm || modelRestoreInFlight || autoHighInFlight || isCurrentlyGenerating()) return false;
     const btn = findModePickerButton();
     if (!btn || btn.disabled || btn.getAttribute?.('aria-disabled') === 'true') return false;
     const currentMeta = extractModeButtonMeta(btn);
-    if (normalizeModelMemoryKey(currentMeta.modelBase) === saved.norm) {
-      lastRestoredModelConvKey = convId;
-      return false;
-    }
+    if (normalizeModelMemoryKey(currentMeta.modelBase) === targetNorm) return false;
 
-    lastRestoredModelConvKey = convId;
     modelRestoreInFlight = true;
     document.documentElement?.classList?.add('gxu-auto-thinking-stealth');
     let switched = false;
@@ -5760,8 +6013,8 @@
         const modelItems = Array.from(
           menu.querySelectorAll?.('gem-menu-item[role="menuitemradio"], [role="menuitemradio"], [role="menuitem"]') || []
         ).filter(isModelOptionItem);
-        const match = modelItems.find((el) => normalizeModelMemoryKey(extractModelOptionLabel(el)) === saved.norm)
-          || modelItems.find((el) => normalizeModelMemoryKey(extractModelOptionLabel(el)).startsWith(saved.norm));
+        const match = modelItems.find((el) => normalizeModelMemoryKey(extractModelOptionLabel(el)) === targetNorm)
+          || modelItems.find((el) => normalizeModelMemoryKey(extractModelOptionLabel(el)).startsWith(targetNorm));
         if (match && match.getAttribute?.('aria-disabled') !== 'true') {
           if (match.getAttribute?.('aria-checked') !== 'true') {
             match.click?.();
@@ -5780,12 +6033,31 @@
       document.documentElement?.classList?.remove('gxu-auto-thinking-stealth');
       modelRestoreInFlight = false;
       if (switched) {
-        clearAutoHighForConv(convKey);
-        showCompanionToast(uiText(`Model restored: ${saved.model}`, `已还原模型：${saved.model}`), { durationMs: 1800 });
+        clearAutoHighForConv(extractConversationKey());
+        if (!silentToast) {
+          showCompanionToast(uiText(`Model: ${targetModelLabel}`, `已切换模型：${targetModelLabel}`), { durationMs: 1800 });
+        }
         setTimeout(() => ensureHighThinkingLevel(), 260);
       }
     }
     return switched;
+  }
+
+  async function restoreSavedModelForCurrentConv({ force = false } = {}) {
+    if (modelRestoreInFlight || autoHighInFlight || isCurrentlyGenerating()) return false;
+    if (NON_CHAT_PATH_RE.test(location.pathname)) return false;
+    const convKey = extractConversationKey();
+    const isDraft = !convKey || isDraftConversationKey(convKey);
+    const convId = isDraft ? '' : normalizeConversationId(convKey);
+    const scopeId = convId || 'draft';
+    if (!force && lastRestoredModelConvKey === scopeId) return false;
+
+    const saved = convId ? getSavedModelForConv(convId) : null;
+    const targetModel = saved?.model || getDefaultModelPreference();
+    lastRestoredModelConvKey = scopeId;
+    if (!targetModel) return false;
+
+    return applyModelSelectionStealth(targetModel);
   }
 
   function scheduleModelRestoreForCurrentConv(delayMs = 240) {
@@ -11511,9 +11783,7 @@
 
     resetAutoHighForNavigation(450);
     lastRestoredModelConvKey = '';
-    if (nextConvKey && !isDraftConversationKey(nextConvKey)) {
-      scheduleModelRestoreForCurrentConv(220);
-    }
+    scheduleModelRestoreForCurrentConv(220);
 
     const nextAccount = getAccountIndex(lastHref);
     if (nextAccount !== prevAccount) {
@@ -12037,6 +12307,8 @@
       saveConvModelForConv,
       getSavedModelForConv,
       restoreSavedModelForCurrentConv,
+      getDefaultModelPreference,
+      setDefaultModelPreference,
     });
   }
 
