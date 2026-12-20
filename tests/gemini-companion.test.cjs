@@ -512,12 +512,12 @@ function createMiniDOM({
   return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.30 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.31 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.30/);
-  assert.match(metaSource, /@version\s+2\.2\.30/);
+  assert.match(scriptSource, /@version\s+2\.2\.31/);
+  assert.match(metaSource, /@version\s+2\.2\.31/);
   assert.match(scriptSource, /@grant\s+unsafeWindow/);
   assert.match(metaSource, /@grant\s+unsafeWindow/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
@@ -3626,4 +3626,34 @@ test('v2.2.29 Auto Thinking pill opens M3 dropdown menu to pick both default mod
   assert.equal(checkSvg.getAttribute('class'), 'gxu-lang-check');
   assert.equal(checkSvg.getAttribute('width'), '14');
   assert.equal(checkSvg.getAttribute('height'), '14');
+});
+
+test('v2.2.31 Quick @ preset modal offers visual chip editor + 1-click batch tool rename across all presets', () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/app' });
+  env.hookApi.openQuickMentionPresetsModal();
+  const pool = env.document.getElementById('gxu-qm-tool-pool');
+  assert.ok(pool, 'mounts visual tool pool');
+
+  // Click Gemini Dev tool chip to batch-rename it to Log Dev across ALL presets in 1 step
+  const geminiChip = pool.querySelector('[data-pool-tool="Gemini Dev"]');
+  assert.ok(geminiChip, 'shows Gemini Dev chip in tool pool');
+  geminiChip.click();
+
+  const renameInput = env.document.getElementById('gxu-qm-rename-input');
+  const applyBtn = env.document.getElementById('gxu-qm-rename-apply');
+  assert.ok(renameInput && applyBtn, 'shows inline batch rename input');
+  renameInput.value = 'Log Dev';
+  applyBtn.click();
+
+  env.document.getElementById('gxu-qm-save-btn').click();
+  const saved = env.hookApi.loadQuickMentionPresets();
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(saved.map((p) => ({ label: p.label, tools: p.tools })))),
+    [
+      { label: 'Executor + Log Dev', tools: ['Executor', 'Log Dev'] },
+      { label: 'Executor', tools: ['Executor'] },
+      { label: 'Log Dev', tools: ['Log Dev'] },
+    ],
+    '1-click batch rename updates all labels and tools across every preset'
+  );
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.30
+// @version      2.2.31
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), AI Auto-Rename (default gemini-flash-lite-latest), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -2931,6 +2931,186 @@
         color: var(--gxu-text-secondary);
         line-height: 1.45;
         margin-top: -6px;
+      }
+
+      .gxu-qm-modal-card {
+        width: min(460px, calc(100vw - 32px));
+        max-height: min(82vh, 620px);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .gxu-qm-pool {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 10px 12px;
+        border-radius: 14px;
+        background: var(--gxu-surface-subtle, rgba(0, 0, 0, 0.03));
+        border: 1px solid var(--gxu-border);
+      }
+
+      .gxu-qm-section-label {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--gxu-text-muted);
+        letter-spacing: 0.02em;
+      }
+
+      .gxu-qm-chip-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .gxu-qm-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--gxu-border);
+        background: var(--gxu-surface);
+        color: var(--gxu-text-primary);
+        font-family: var(--gxu-font);
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1.25;
+        cursor: pointer;
+        transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+      }
+
+      .gxu-qm-chip:hover {
+        background: var(--gxu-surface-hover);
+      }
+
+      .gxu-qm-chip[data-selected="true"] {
+        background: var(--gxu-tonal-bg);
+        color: var(--gxu-tonal-text);
+        border-color: var(--gxu-accent);
+      }
+
+      .gxu-qm-chip-x {
+        font-size: 13px;
+        line-height: 1;
+        opacity: 0.7;
+        margin-left: 2px;
+      }
+
+      .gxu-qm-rename-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 4px;
+      }
+
+      .gxu-qm-inline-input {
+        flex: 1;
+        min-width: 96px;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 999px;
+        border: 1px solid var(--gxu-border);
+        background: var(--gxu-surface);
+        color: var(--gxu-text-primary);
+        font-family: var(--gxu-font);
+        font-size: 12px;
+        outline: none;
+        box-sizing: border-box;
+      }
+
+      .gxu-qm-inline-input:focus {
+        border-color: var(--gxu-accent);
+      }
+
+      .gxu-qm-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        overflow-y: auto;
+        padding-right: 2px;
+      }
+
+      .gxu-qm-row {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: 14px;
+        border: 1px solid var(--gxu-border);
+        background: var(--gxu-surface);
+      }
+
+      .gxu-qm-row-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .gxu-qm-row-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--gxu-text-primary);
+      }
+
+      .gxu-qm-row-badge {
+        flex: 0 0 auto;
+        font-size: 10.5px;
+        font-weight: 600;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: var(--gxu-tonal-bg);
+        color: var(--gxu-tonal-text);
+      }
+
+      .gxu-qm-row-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        flex: 0 0 auto;
+      }
+
+      .gxu-qm-icon-btn {
+        width: 24px;
+        height: 24px;
+        border: none;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--gxu-text-secondary);
+        font-size: 12px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .gxu-qm-icon-btn:hover {
+        background: var(--gxu-surface-hover);
+        color: var(--gxu-text-primary);
+      }
+
+      .gxu-qm-add-preset {
+        align-self: flex-start;
+        padding: 5px 12px;
+        border-radius: 999px;
+        border: 1px dashed var(--gxu-border);
+        background: transparent;
+        color: var(--gxu-accent);
+        font-family: var(--gxu-font);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .gxu-qm-add-preset:hover {
+        background: var(--gxu-surface-hover);
       }
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -11154,20 +11334,260 @@
     }
   }
 
+  function renameToolAcrossQuickMentionPresets(presets, oldName, newName) {
+    const oldClean = String(oldName || '').replace(/^@+/, '').trim();
+    const newClean = String(newName || '').replace(/^@+/, '').trim();
+    const oldNorm = normalizeMentionName(oldClean);
+    if (!oldNorm || !newClean) return presets;
+    return (Array.isArray(presets) ? presets : []).map((preset) => {
+      const oldTools = Array.isArray(preset.tools) ? preset.tools : [];
+      let changed = false;
+      const seen = new Set();
+      const nextTools = [];
+      for (const t of oldTools) {
+        const replaced = normalizeMentionName(t) === oldNorm ? newClean : t;
+        if (normalizeMentionName(t) === oldNorm) changed = true;
+        const norm = normalizeMentionName(replaced);
+        if (norm && !seen.has(norm)) {
+          seen.add(norm);
+          nextTools.push(replaced);
+        }
+      }
+      if (!changed) return preset;
+      const oldAutoLabel = oldTools.join(' + ');
+      const curLabel = String(preset.label || '').trim();
+      const nextLabel =
+        !curLabel || curLabel === oldAutoLabel
+          ? nextTools.join(' + ')
+          : curLabel.replace(new RegExp(oldClean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), newClean);
+      return { ...preset, label: nextLabel, tools: nextTools };
+    });
+  }
+
   function openQuickMentionPresetsModal() {
     ensureProjectFloatingDOM();
     closeQuickMentionMenu();
     closeProjectPopups();
     clearChildren(projectModalBackdropEl);
 
-    const presets = loadQuickMentionPresets();
-    const textarea = h('textarea', {
-      className: 'gxu-qm-textarea',
-      id: 'gxu-qm-presets-input',
-      spellcheck: 'false',
-      placeholder: 'Executor + Gemini Dev: Executor, Gemini Dev\nExecutor: Executor\nGemini Dev: Gemini Dev',
+    let draftPresets = loadQuickMentionPresets().map((p) => ({
+      id: p.id || `preset_${Math.random().toString(36).slice(2, 8)}`,
+      label: p.label || (p.tools || []).join(' + '),
+      tools: Array.isArray(p.tools) ? p.tools.slice() : [],
+    }));
+    let renamingTool = null;
+
+    const collectPoolTools = () => {
+      const pool = [];
+      const seen = new Set();
+      for (const p of draftPresets) {
+        for (const t of p.tools) {
+          const norm = normalizeMentionName(t);
+          if (norm && !seen.has(norm)) {
+            seen.add(norm);
+            pool.push(t);
+          }
+        }
+      }
+      return pool;
+    };
+
+    const poolBox = h('div', { className: 'gxu-qm-pool', id: 'gxu-qm-tool-pool' });
+    const listBox = h('div', { className: 'gxu-qm-list', id: 'gxu-qm-preset-list' });
+
+    const renderEditor = () => {
+      clearChildren(poolBox);
+      const pool = collectPoolTools();
+      poolBox.appendChild(
+        h('div', {
+          className: 'gxu-qm-section-label',
+          textContent: uiText(
+            'Tools (click any tool to rename across all presets)',
+            '工具列表（点击任意工具即可一键批量改名，自动同步所有预设）'
+          ),
+        })
+      );
+      const poolRow = h('div', { className: 'gxu-qm-chip-row' });
+      for (const tool of pool) {
+        const chip = h('button', {
+          type: 'button',
+          className: 'gxu-qm-chip',
+          'data-pool-tool': tool,
+          'data-selected': renamingTool === tool ? 'true' : 'false',
+          textContent: `@${tool} ✎`,
+        });
+        chip.addEventListener('click', () => {
+          renamingTool = renamingTool === tool ? null : tool;
+          renderEditor();
+        });
+        poolRow.appendChild(chip);
+      }
+      poolBox.appendChild(poolRow);
+
+      if (renamingTool) {
+        const renameInput = h('input', {
+          type: 'text',
+          className: 'gxu-qm-inline-input',
+          id: 'gxu-qm-rename-input',
+          value: renamingTool,
+          placeholder: uiText('New tool name', '输入新工具名'),
+        });
+        const applyRename = () => {
+          const nextName = renameInput.value.replace(/^@+/, '').trim();
+          if (nextName && normalizeMentionName(nextName) !== normalizeMentionName(renamingTool)) {
+            draftPresets = renameToolAcrossQuickMentionPresets(draftPresets, renamingTool, nextName);
+          }
+          renamingTool = null;
+          renderEditor();
+        };
+        renameInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            applyRename();
+          } else if (e.key === 'Escape') {
+            renamingTool = null;
+            renderEditor();
+          }
+        });
+        const applyBtn = h('button', {
+          type: 'button',
+          className: 'gxu-qm-chip',
+          'data-selected': 'true',
+          id: 'gxu-qm-rename-apply',
+          textContent: uiText('Rename all', '全部替换'),
+        });
+        applyBtn.addEventListener('click', applyRename);
+        poolBox.appendChild(h('div', { className: 'gxu-qm-rename-row' }, [renameInput, applyBtn]));
+        setTimeout(() => {
+          renameInput.focus?.();
+          renameInput.select?.();
+        }, 10);
+      }
+
+      clearChildren(listBox);
+      draftPresets.forEach((preset, idx) => {
+        const autoTitle = preset.tools.length > 0 ? preset.tools.join(' + ') : uiText('(Empty preset)', '（空预设）');
+        const headChildren = [h('span', { textContent: autoTitle })];
+        if (idx === 0) {
+          headChildren.push(h('span', { className: 'gxu-qm-row-badge', textContent: uiText('#1 Default', '#1 默认') }));
+        }
+        const actions = h('div', { className: 'gxu-qm-row-actions' });
+        if (idx > 0) {
+          const upBtn = h('button', { type: 'button', className: 'gxu-qm-icon-btn', title: uiText('Move up', '上移'), textContent: '↑' });
+          upBtn.addEventListener('click', () => {
+            const tmp = draftPresets[idx - 1];
+            draftPresets[idx - 1] = draftPresets[idx];
+            draftPresets[idx] = tmp;
+            renderEditor();
+          });
+          actions.appendChild(upBtn);
+        }
+        if (idx < draftPresets.length - 1) {
+          const downBtn = h('button', { type: 'button', className: 'gxu-qm-icon-btn', title: uiText('Move down', '下移'), textContent: '↓' });
+          downBtn.addEventListener('click', () => {
+            const tmp = draftPresets[idx + 1];
+            draftPresets[idx + 1] = draftPresets[idx];
+            draftPresets[idx] = tmp;
+            renderEditor();
+          });
+          actions.appendChild(downBtn);
+        }
+        if (draftPresets.length > 1) {
+          const delBtn = h('button', { type: 'button', className: 'gxu-qm-icon-btn', title: uiText('Delete preset', '删除预设'), textContent: '×' });
+          delBtn.addEventListener('click', () => {
+            draftPresets.splice(idx, 1);
+            renderEditor();
+          });
+          actions.appendChild(delBtn);
+        }
+
+        const chipsRow = h('div', { className: 'gxu-qm-chip-row' });
+        const selectedNorms = new Set(preset.tools.map(normalizeMentionName));
+        for (const t of preset.tools) {
+          const chip = h(
+            'button',
+            {
+              type: 'button',
+              className: 'gxu-qm-chip',
+              'data-selected': 'true',
+              title: uiText('Click to remove', '点击移除'),
+            },
+            [h('span', { textContent: `@${t}` }), h('span', { className: 'gxu-qm-chip-x', textContent: '×' })]
+          );
+          chip.addEventListener('click', () => {
+            preset.tools = preset.tools.filter((x) => normalizeMentionName(x) !== normalizeMentionName(t));
+            preset.label = preset.tools.join(' + ');
+            renderEditor();
+          });
+          chipsRow.appendChild(chip);
+        }
+        // Quick-add pills for other tools already in the pool
+        for (const poolTool of pool) {
+          if (selectedNorms.has(normalizeMentionName(poolTool))) continue;
+          const addPoolChip = h('button', {
+            type: 'button',
+            className: 'gxu-qm-chip',
+            title: uiText('Click to add to this preset', '点击加入此预设'),
+            textContent: `+ ${poolTool}`,
+          });
+          addPoolChip.addEventListener('click', () => {
+            preset.tools.push(poolTool);
+            preset.label = preset.tools.join(' + ');
+            renderEditor();
+          });
+          chipsRow.appendChild(addPoolChip);
+        }
+
+        const addToolInput = h('input', {
+          type: 'text',
+          className: 'gxu-qm-inline-input',
+          placeholder: uiText('+ Type tool name & Enter', '+ 输入工具名回车添加'),
+        });
+        const commitNewTool = () => {
+          const parts = addToolInput.value
+            .split(/[,，+]+/)
+            .map((s) => s.replace(/^@+/, '').trim())
+            .filter(Boolean);
+          if (!parts.length) return;
+          for (const part of parts) {
+            if (!preset.tools.some((x) => normalizeMentionName(x) === normalizeMentionName(part))) {
+              preset.tools.push(part);
+            }
+          }
+          preset.label = preset.tools.join(' + ');
+          addToolInput.value = '';
+          renderEditor();
+        };
+        addToolInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ',') {
+            e.preventDefault();
+            commitNewTool();
+          }
+        });
+        addToolInput.addEventListener('blur', commitNewTool);
+        chipsRow.appendChild(addToolInput);
+
+        const rowEl = h('div', { className: 'gxu-qm-row', 'data-preset-index': String(idx) }, [
+          h('div', { className: 'gxu-qm-row-head' }, [
+            h('div', { className: 'gxu-qm-row-title' }, headChildren),
+            actions,
+          ]),
+          chipsRow,
+        ]);
+        listBox.appendChild(rowEl);
+      });
+    };
+
+    const addPresetBtn = h('button', {
+      type: 'button',
+      className: 'gxu-qm-add-preset',
+      id: 'gxu-qm-add-preset',
+      textContent: uiText('+ Add preset', '+ 新增预设'),
     });
-    textarea.value = formatQuickMentionPresetsText(presets);
+    addPresetBtn.addEventListener('click', () => {
+      draftPresets.push({ id: `preset_${Date.now()}`, label: '', tools: [] });
+      renderEditor();
+    });
 
     const closeModal = () => {
       projectModalBackdropEl.setAttribute('data-open', 'false');
@@ -11179,8 +11599,9 @@
       textContent: uiText('Reset defaults', '恢复默认'),
     });
     resetBtn.addEventListener('click', () => {
-      textarea.value = formatQuickMentionPresetsText(cloneDefaultQuickMentionPresets());
-      textarea.focus?.();
+      draftPresets = cloneDefaultQuickMentionPresets().map((p) => ({ ...p, tools: p.tools.slice() }));
+      renamingTool = null;
+      renderEditor();
     });
 
     const cancelBtn = h('button', {
@@ -11194,23 +11615,28 @@
       type: 'button',
       className: 'gxu-modal-btn',
       'data-primary': 'true',
+      id: 'gxu-qm-save-btn',
       textContent: uiText('Save', '保存'),
     });
     saveBtn.addEventListener('click', () => {
-      saveQuickMentionPresets(parseQuickMentionPresetsText(textarea.value));
+      const cleaned = draftPresets
+        .filter((p) => p.tools.length > 0)
+        .map((p, i) => ({
+          id: p.id || `preset_${i + 1}`,
+          label: p.tools.join(' + '),
+          tools: p.tools.slice(),
+        }));
+      saveQuickMentionPresets(cleaned.length > 0 ? cleaned : cloneDefaultQuickMentionPresets());
       closeModal();
     });
 
-    const card = h('div', { className: 'gxu-modal-card', role: 'dialog', 'aria-modal': 'true' }, [
+    renderEditor();
+
+    const card = h('div', { className: 'gxu-modal-card gxu-qm-modal-card', role: 'dialog', 'aria-modal': 'true' }, [
       h('div', { className: 'gxu-modal-title', textContent: uiText('Quick @ tool presets', '快捷 @ 工具预设') }),
-      h('div', {
-        className: 'gxu-qm-hint',
-        textContent: uiText(
-          'One preset per line: Label: Tool 1, Tool 2. Line 1 is the default for long-press / right-click.',
-          '每行一条预设，格式为「名称: 工具1, 工具2」。第 1 行作为长按 / 右键默认预设。'
-        ),
-      }),
-      textarea,
+      poolBox,
+      listBox,
+      addPresetBtn,
       h('div', { className: 'gxu-modal-actions' }, [resetBtn, cancelBtn, saveBtn]),
     ]);
     card.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -11218,7 +11644,6 @@
 
     projectModalBackdropEl.appendChild(card);
     projectModalBackdropEl.setAttribute('data-open', 'true');
-    setTimeout(() => textarea.focus?.(), 20);
   }
 
   const DEFAULT_QUICK_PROMPT_PRESETS = [];
@@ -12321,6 +12746,8 @@
       insertQuickMentionTools,
       loadQuickMentionPresets,
       saveQuickMentionPresets,
+      openQuickMentionPresetsModal,
+      renameToolAcrossQuickMentionPresets,
       parseQuickMentionPresetsText,
       loadQuickPromptPresets,
       parseQuickPromptPresetsText,
