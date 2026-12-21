@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.31
+// @version      2.2.32
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), AI Auto-Rename (default gemini-flash-lite-latest), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -2371,6 +2371,19 @@
         border-radius: 50%;
         background: #188038;
       }
+      .gxu-m3-toast[data-state="warn"] {
+        background: #fef7e0;
+        color: #7c4a03;
+        border-color: rgba(234, 134, 0, 0.28);
+      }
+      .gxu-m3-toast[data-state="warn"]::before {
+        content: '';
+        flex: 0 0 8px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #e37400;
+      }
       .gxu-m3-toast[data-state="error"] {
         background: var(--gem-sys-color--error-container, #fce8e6);
         color: var(--gem-sys-color--on-error-container, #8c1d18);
@@ -2399,6 +2412,16 @@
       body.dark-theme .gxu-m3-toast[data-state="done"]::before,
       html.dark-theme .gxu-m3-toast[data-state="done"]::before {
         background: #81c995;
+      }
+      body.dark-theme .gxu-m3-toast[data-state="warn"],
+      html.dark-theme .gxu-m3-toast[data-state="warn"] {
+        background: #412d00;
+        color: #fde293;
+        border-color: rgba(253, 226, 147, 0.28);
+      }
+      body.dark-theme .gxu-m3-toast[data-state="warn"]::before,
+      html.dark-theme .gxu-m3-toast[data-state="warn"]::before {
+        background: #fdd663;
       }
       body.dark-theme .gxu-m3-toast[data-state="error"],
       html.dark-theme .gxu-m3-toast[data-state="error"] {
@@ -5137,11 +5160,19 @@
     const isCancelled = typeof options.isCancelled === 'function' ? options.isCancelled : () => false;
     let deadline = Date.now() + timeout;
     const progress = () => { deadline = Date.now() + timeout; };
+    const AT_TOP_EPS = 6;
+    const AT_BOTTOM_EPS = 12;
     const originalTop = scroller.scrollTop;
     const originalMax = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-    const wasAtBottom = originalMax > 0 && originalMax - originalTop <= 2;
+    const wasAtBottom = originalMax > 0 && originalMax - originalTop <= AT_BOTTOM_EPS;
     const conversationKey = extractConversationKey();
     const initialMessages = collectConversationMessages();
+    let bestMessages = initialMessages;
+    const rememberBest = (list) => {
+      if (Array.isArray(list) && list.length > bestMessages.length) {
+        bestMessages = list;
+      }
+    };
     const messageKey = (message) => JSON.stringify([message.role, message.id || message.text]);
     const windowSignature = (list) =>
       list.map((m) => `${m.role}|${m.id || ''}|${m.text.length}|${m.text.slice(0, 48)}|${m.text.slice(-48)}`).join('\n');
@@ -5163,7 +5194,7 @@
       const selector = '[role="progressbar"], mat-spinner, .mat-mdc-progress-spinner, [data-test-id*="loading"]';
       const roots = [scroller, scroller.parentElement, document.querySelector?.('chat-window, [data-test-id="chat-window"]')];
       return roots.some((root) => Array.from(root?.querySelectorAll?.(selector) || []).some((el) => {
-        if (el.closest?.('#gxu-avatar-quota, #gxu-quota-popover, #gxu-projects-section') || !isTurnVisible(el)) return false;
+        if (el.closest?.('#gxu-avatar-quota, #gxu-quota-popover, #gxu-projects-section, spark-thinking-steps, [aria-expanded="false"]') || !isTurnVisible(el)) return false;
         const style = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
         return style?.display !== 'none' && style?.visibility !== 'hidden' && style?.visibility !== 'collapse';
       }));
@@ -5176,6 +5207,7 @@
         await wait(pollInterval);
         check();
         const messages = collectConversationMessages();
+        rememberBest(messages);
         const keys = messages.map(messageKey);
         if (messages.length > largestWindow || keys.some((key) => !seen.has(key))) progress();
         largestWindow = Math.max(largestWindow, messages.length);
@@ -5199,7 +5231,7 @@
       let top;
       while (stableTop < 2) {
         check();
-        if (scroller.scrollTop <= 2 && scroller.scrollHeight > scroller.clientHeight + 2) {
+        if (scroller.scrollTop <= AT_TOP_EPS && scroller.scrollHeight > scroller.clientHeight + AT_TOP_EPS) {
           scroll(Math.min(120, scroller.scrollHeight - scroller.clientHeight));
           if (interval > 10) await wait(30);
         }
@@ -5211,17 +5243,19 @@
         scroll(0);
         const current = await settle();
         stableTop = top && current.signature === top.signature && Math.abs(current.height - top.height) <= 4
-          && scroller.scrollTop <= 2 ? stableTop + 1 : 0;
+          && scroller.scrollTop <= AT_TOP_EPS ? stableTop + 1 : 0;
         top = current;
       }
       const topMessages = top.messages;
+      rememberBest(topMessages);
       const containsWindow = (all, window) => window.length === 0 || all.some((_, start) =>
         start + window.length <= all.length && window.every((message, index) => sameExportMessage(message, all[start + index])));
       const maxScroll = () => Math.max(0, scroller.scrollHeight - scroller.clientHeight);
       // Gemini currently retains loaded turns. Prove retention with one bottom jump before crawling.
       scroll(maxScroll());
       const { messages: bottomMessages } = await settle();
-      const retained = maxScroll() - scroller.scrollTop <= 2
+      rememberBest(bottomMessages);
+      const retained = maxScroll() - scroller.scrollTop <= AT_BOTTOM_EPS
         && topMessages.length > 0 && bottomMessages.length >= topMessages.length
         && topMessages.every((message, index) => sameExportMessage(message, bottomMessages[index]))
         && containsWindow(bottomMessages, initialMessages);
@@ -5231,10 +5265,11 @@
       } else {
         scroll(0);
         ({ messages } = await settle());
+        rememberBest(messages);
         let furthestPosition = scroller.scrollTop;
         let stalled = 0;
         const stepFactors = [0.65, 0.32, 0.16, 0.08];
-        while (maxScroll() - scroller.scrollTop > 2) {
+        while (maxScroll() - scroller.scrollTop > AT_BOTTOM_EPS) {
           check();
           const before = scroller.scrollTop;
           let merged = null;
@@ -5258,19 +5293,31 @@
           }
           if (lastMergeErr) throw lastMergeErr;
           messages = merged;
+          rememberBest(messages);
           report(messages.filter((message) => message.role === 'user').length);
-          // Browser scroll offsets can be fractional and layout can shrink during hydration.
-          if (scroller.scrollTop > before + 0.5 || maxScroll() - scroller.scrollTop <= 2) {
+          // Browser scroll offsets can be fractional (Windows 125%/150% DPI) and layout can shrink during hydration.
+          if (scroller.scrollTop > before + 0.5 || maxScroll() - scroller.scrollTop <= AT_BOTTOM_EPS) {
             stalled = 0;
             if (scroller.scrollTop > furthestPosition + 0.5) {
               furthestPosition = scroller.scrollTop;
               progress();
             }
           } else if (++stalled >= 5) {
+            // If we already scrolled to near-bottom and browser clamped scrollTop, stop cleanly.
+            if (maxScroll() - scroller.scrollTop <= Math.max(48, scroller.clientHeight * 0.1)) {
+              break;
+            }
             throw new Error('Conversation scroller did not advance');
           }
         }
-        if (!containsWindow(messages, initialMessages)) messages = mergeExportMessages(messages, initialMessages);
+        if (!containsWindow(messages, initialMessages)) {
+          try {
+            messages = mergeExportMessages(messages, initialMessages);
+          } catch {
+            // Keep crawled messages rather than discarding the entire export
+          }
+        }
+        rememberBest(messages);
       }
       console.info('[Gemini Usage Timeline] Export history loaded:', {
         scrollerTag: scroller.tagName,
@@ -5280,6 +5327,11 @@
         scrollHeight: scroller.scrollHeight,
       });
       return messages;
+    } catch (err) {
+      if (err && typeof err === 'object' && !err.partialMessages && bestMessages.length > 0) {
+        err.partialMessages = bestMessages;
+      }
+      throw err;
     } finally {
       if (scroller.isConnected !== false && extractConversationKey() === conversationKey) {
         scroll(wasAtBottom ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : originalTop);
@@ -5311,13 +5363,7 @@
       status.textContent = uiText(`Loading full chat · ${count} turns`, `正在加载完整对话 · ${count} 轮`);
       uiRefs.exportBtn?.setAttribute('title', status.textContent);
     };
-    report(0);
-    try {
-      const scroller = findChatScroller(document.querySelector(USER_TURN_SELECTOR));
-      const messages = scroller
-        ? await loadFullConversation(scroller, report, { ...options, isCancelled: () => cancelled })
-        : collectConversationMessages();
-      if (!messages.length) throw new Error('Conversation has no exportable messages');
+    const triggerDownload = (messages) => {
       const md = buildConversationMarkdown(messages);
       const filename = buildExportFilename(getConversationTitle());
       if (typeof Blob === 'function' && typeof URL?.createObjectURL === 'function') {
@@ -5333,12 +5379,51 @@
         uiRefs.exportBtn.setAttribute('data-exported', 'true');
         setTimeout(() => uiRefs.exportBtn?.removeAttribute('data-exported'), 1600);
       }
+      return { filename, markdown: md };
+    };
+    report(0);
+    try {
+      const scroller = findChatScroller(document.querySelector(USER_TURN_SELECTOR));
+      let messages = null;
+      let partialReason = '';
+      if (scroller) {
+        try {
+          messages = await loadFullConversation(scroller, report, { ...options, isCancelled: () => cancelled });
+        } catch (loadErr) {
+          if (cancelled || loadErr?.message === 'Export cancelled by user' || loadErr?.message === 'Conversation changed during export') {
+            throw loadErr;
+          }
+          const fallback =
+            (Array.isArray(loadErr?.partialMessages) && loadErr.partialMessages.length > 0)
+              ? loadErr.partialMessages
+              : collectConversationMessages();
+          if (!fallback.length || options.strictFullLoad === true) {
+            throw loadErr;
+          }
+          console.warn('[Gemini Usage Timeline] Full history load incomplete, exporting loaded turns:', loadErr);
+          messages = fallback;
+          partialReason = String(loadErr?.message || 'load incomplete');
+        }
+      } else {
+        messages = collectConversationMessages();
+      }
+      if (!messages.length) throw new Error('Conversation has no exportable messages');
+      const result = triggerDownload(messages);
       const turns = messages.filter((m) => m.role === 'user').length;
-      status.setAttribute('data-state', 'done');
       status.removeAttribute('data-clickable');
+      if (partialReason) {
+        status.setAttribute('data-state', 'warn');
+        status.textContent = uiText(
+          `Exported ${turns} loaded turns (partial: ${partialReason})`,
+          `已导出已加载的 ${turns} 轮（未完整加载）`
+        );
+        setTimeout(() => status.remove(), 5500);
+        return { ...result, partial: true, reason: partialReason };
+      }
+      status.setAttribute('data-state', 'done');
       status.textContent = uiText(`Exported ${turns} turns`, `已导出 ${turns} 轮对话`);
       setTimeout(() => status.remove(), 2200);
-      return { filename, markdown: md };
+      return result;
     } catch (error) {
       status.removeAttribute('data-clickable');
       if (cancelled || error?.message === 'Export cancelled by user') {

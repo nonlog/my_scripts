@@ -512,12 +512,12 @@ function createMiniDOM({
   return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.31 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.32 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.31/);
-  assert.match(metaSource, /@version\s+2\.2\.31/);
+  assert.match(scriptSource, /@version\s+2\.2\.32/);
+  assert.match(metaSource, /@version\s+2\.2\.32/);
   assert.match(scriptSource, /@grant\s+unsafeWindow/);
   assert.match(metaSource, /@grant\s+unsafeWindow/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
@@ -1424,8 +1424,9 @@ test('renews the inactivity timer while older messages arrive and bounds layout-
       env.hookApi.exportConversationMarkdown({ interval: 3, idlePolls: 1, timeout: 90 }),
       new Promise((_, reject) => { guard = setTimeout(() => reject(new Error('Layout jitter kept export alive')), 500); }),
     ]);
-    assert.equal(result, null);
-    assert.deepEqual(errors, ['Conversation loading timed out']);
+    assert.ok(result && result.partial === true, 'exports already-loaded turns on layout-churn timeout instead of discarding');
+    assert.equal(result.reason, 'Conversation loading timed out');
+    assert.equal(exportedUserTexts(result.markdown).length, 4);
     assert.equal(scroller.scrollTop, 200);
   } finally {
     clearTimeout(guard);
@@ -1465,9 +1466,11 @@ test('rejects overlapping export requests and reports missing window overlap', a
   });
   const first = env.hookApi.exportConversationMarkdown({ interval: 2, idlePolls: 1, timeout: 2000 });
   assert.equal(await env.hookApi.exportConversationMarkdown({ interval: 2, idlePolls: 1 }), null);
-  assert.equal(await first, null);
+  const result = await first;
+  assert.ok(result && result.partial === true, 'falls back to exporting already-loaded turns instead of aborting');
+  assert.equal(exportedUserTexts(result.markdown).length, 2);
   assert.equal(scroller.scrollTop, 200);
-  assert.ok(env.document.body.children.some((element) => element.textContent === '无法加载完整对话，请重试。'));
+  assert.ok(env.document.body.children.some((element) => element.getAttribute('data-state') === 'warn'));
 });
 
 test('falls back to visible messages without a scroller and reads ancestor turn IDs', async () => {
@@ -3656,4 +3659,24 @@ test('v2.2.31 Quick @ preset modal offers visual chip editor + 1-click batch too
     ],
     '1-click batch rename updates all labels and tools across every preset'
   );
+});
+
+test('v2.2.32 export handles Windows DPI-clamped scrollTop (maxScroll - 4px) cleanly as full export without false failure', async () => {
+  const env = createMiniDOM({ href: 'https://gemini.google.com/u/1/app/dpichat999999' });
+  const scroller = env.scroller;
+  scroller.clientHeight = 800;
+  scroller.scrollHeight = 4000;
+  let rawTop = 3196;
+  Object.defineProperty(scroller, 'scrollTop', {
+    get() { return rawTop; },
+    // Simulate Windows 125%/150% DPI clamping 4px short of integer maxScroll (3200)
+    set(v) { rawTop = Math.min(3196, Math.max(0, v)); },
+  });
+  setExportTurns(env, [1, 2, 3, 4, 5, 6]);
+
+  const result = await env.hookApi.exportConversationMarkdown({ interval: 3, idlePolls: 1, timeout: 2000 });
+  assert.ok(result && !result.partial, 'DPI-clamped scroller completes full export cleanly');
+  assert.equal(exportedUserTexts(result.markdown).length, 6);
+  const toast = env.document.getElementById('gxu-export-toast');
+  assert.equal(toast.getAttribute('data-state'), 'done');
 });
