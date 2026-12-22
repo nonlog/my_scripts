@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.32
+// @version      2.2.33
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), AI Auto-Rename (default gemini-flash-lite-latest), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -6703,6 +6703,15 @@
 
     const dedupedProjects = deduplicateChatsAcrossProjects(mergedProjects);
 
+    // Prune superseded tombstones for surviving projects & chats so stale devices never re-inject them
+    for (const p of dedupedProjects) {
+      delete mergedDeleted[p.id];
+      delete mergedDeleted[projectTombstoneNameKey(p.name)];
+      for (const it of p.items || []) {
+        delete mergedRemovedChats[it.convId];
+      }
+    }
+
     return {
       version: 1,
       sectionCollapsed: local.sectionCollapsed,
@@ -7340,6 +7349,7 @@
 
   let webdavSyncTimer = null;
   let webdavSyncInFlight = false;
+  let webdavEmailRetryCount = 0;
 
   function scheduleWebDavAutoSync(delayMs = 2500) {
     const cfg = loadWebDavConfig();
@@ -7351,12 +7361,39 @@
     }, delayMs);
   }
 
+  function projectStatesSyncEqual(a, b) {
+    if (!a || !b) return false;
+    const norm = (s) => JSON.stringify({
+      deletedProjects: s.deletedProjects || {},
+      removedChats: s.removedChats || {},
+      projects: (s.projects || []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        icon: p.icon,
+        iconId: p.iconId,
+        updatedAt: p.updatedAt,
+        items: (p.items || []).map((it) => ({
+          convId: it.convId,
+          title: it.title,
+          addedAt: it.addedAt,
+        })),
+      })),
+    });
+    return norm(a) === norm(b);
+  }
+
   async function syncProjectsWithWebDav({ silent = false } = {}) {
     if (webdavSyncInFlight) return { ok: false, message: uiText('Sync already in progress', '同步正在进行中') };
     const cfg = loadWebDavConfig();
     if (!getAccountEmail()) {
+      if (silent && webdavEmailRetryCount < 3) {
+        webdavEmailRetryCount += 1;
+        scheduleWebDavAutoSync(4000);
+      }
       return { ok: false, message: uiText('Account email not detected; skipping WebDAV sync', '未检测到当前账号邮箱，已跳过 WebDAV 同步') };
     }
+    webdavEmailRetryCount = 0;
     const targetUrl = buildWebDavFileUrl(cfg);
     if (!targetUrl) return { ok: false, message: uiText('WebDAV URL is empty', 'WebDAV 地址为空') };
 
@@ -7385,9 +7422,12 @@
       projectState = merged;
 
       const payload = JSON.stringify(merged, null, 2);
-      const putRes = await webdavRequest('PUT', targetUrl, { ...headers, 'Content-Type': 'application/json; charset=utf-8' }, payload);
-      if (putRes.status < 200 || putRes.status >= 300) {
-        return { ok: false, message: uiText(`PUT failed (HTTP ${putRes.status})`, `写入失败（HTTP ${putRes.status}）`) };
+      const needsPut = !remoteState || !projectStatesSyncEqual(merged, remoteState);
+      if (needsPut) {
+        const putRes = await webdavRequest('PUT', targetUrl, { ...headers, 'Content-Type': 'application/json; charset=utf-8' }, payload);
+        if (putRes.status < 200 || putRes.status >= 300) {
+          return { ok: false, message: uiText(`PUT failed (HTTP ${putRes.status})`, `写入失败（HTTP ${putRes.status}）`) };
+        }
       }
 
       if (projectStateAccount === syncAccountKey) {
@@ -7523,13 +7563,15 @@
     for (const p of state.projects) {
       p.items = p.items.filter((it) => it.convId !== convId);
     }
+    const now = Date.now();
+    const prevRemAt = Number(state.removedChats?.[convId]) || 0;
+    const effectiveAddedAt = Math.max(now, prevRemAt + 1);
     targetProj.items.unshift({
       convId,
       href: buildConversationHref(convId),
       title: cleanTitle,
-      addedAt: Date.now(),
+      addedAt: effectiveAddedAt,
     });
-    const now = Date.now();
     if (state.removedChats) {
       delete state.removedChats[convId];
     }

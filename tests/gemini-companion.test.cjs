@@ -512,12 +512,12 @@ function createMiniDOM({
   return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.32 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.33 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.32/);
-  assert.match(metaSource, /@version\s+2\.2\.32/);
+  assert.match(scriptSource, /@version\s+2\.2\.33/);
+  assert.match(metaSource, /@version\s+2\.2\.33/);
   assert.match(scriptSource, /@grant\s+unsafeWindow/);
   assert.match(metaSource, /@grant\s+unsafeWindow/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
@@ -3679,4 +3679,52 @@ test('v2.2.32 export handles Windows DPI-clamped scrollTop (maxScroll - 4px) cle
   assert.equal(exportedUserTexts(result.markdown).length, 6);
   const toast = env.document.getElementById('gxu-export-toast');
   assert.equal(toast.getAttribute('data-state'), 'done');
+});
+
+test('v2.2.33 mergeProjectStates prunes superseded removedChats tombstones and fresh-browser WebDAV pull skips redundant PUT', async () => {
+  const methods = [];
+  const remotePayload = {
+    version: 1,
+    sectionCollapsed: false,
+    updatedAt: 2000,
+    deletedProjects: {},
+    removedChats: {},
+    projects: [
+      {
+        id: 'proj_android',
+        name: 'Android',
+        color: '#4c8df6',
+        icon: 'android',
+        iconId: 12,
+        updatedAt: 2000,
+        items: [{ convId: 'abc1234567890123', title: 'ColorOS Native', addedAt: 2000 }],
+      },
+    ],
+  };
+  const env = createMiniDOM({
+    href: 'https://gemini.google.com/u/1/app',
+    wizEmail: 'dogefotp@gmail.com',
+    fetchImpl: async (url, opts) => {
+      if (String(url).includes('webdav.example.com')) {
+        methods.push(opts?.method || 'GET');
+        return { status: 200, text: async () => JSON.stringify(remotePayload) };
+      }
+      return { status: 404, text: async () => '' };
+    },
+  });
+
+  // 1. Superseded removedChats tombstone (1000 < addedAt 2000) is pruned after merge
+  const merged = env.hookApi.mergeProjectStates(
+    { version: 1, removedChats: { abc1234567890123: 1000 }, projects: [] },
+    remotePayload
+  );
+  assert.equal(merged.projects[0].items.length, 1);
+  assert.equal(merged.removedChats.abc1234567890123, undefined, 'prunes superseded removedChats tombstone');
+
+  // 2. Fresh browser sync pulls remote without issuing an unnecessary PUT
+  env.window.WIZ_global_data = { oPEP7c: 'dogefotp@gmail.com' };
+  env.storage.set('gxu_ut_webdav_cfg_v1', JSON.stringify({ enabled: true, url: 'https://webdav.example.com/dav', path: 'gemini-projects.json', autoSync: true }));
+  const res = await env.hookApi.syncProjectsWithWebDav({ silent: true });
+  assert.equal(res.ok, true);
+  assert.deepEqual(methods, ['GET'], 'fresh browser pull skips redundant PUT when state matches remote');
 });
