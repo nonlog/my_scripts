@@ -512,12 +512,12 @@ function createMiniDOM({
   return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.33 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.34 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.33/);
-  assert.match(metaSource, /@version\s+2\.2\.33/);
+  assert.match(scriptSource, /@version\s+2\.2\.34/);
+  assert.match(metaSource, /@version\s+2\.2\.34/);
   assert.match(scriptSource, /@grant\s+unsafeWindow/);
   assert.match(metaSource, /@grant\s+unsafeWindow/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
