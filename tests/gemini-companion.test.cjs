@@ -512,12 +512,12 @@ function createMiniDOM({
   return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.36 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.37 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.36/);
-  assert.match(metaSource, /@version\s+2\.2\.36/);
+  assert.match(scriptSource, /@version\s+2\.2\.37/);
+  assert.match(metaSource, /@version\s+2\.2\.37/);
   assert.match(scriptSource, /@grant\s+unsafeWindow/);
   assert.match(metaSource, /@grant\s+unsafeWindow/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
@@ -2584,6 +2584,25 @@ test('v2.2.4 resolves native 3-dot button from sibling inside .conversation-item
   assert.equal(fallbackMenu.getAttribute('data-open'), 'true');
   assert.equal(fallbackMenu.getAttribute('data-native-chat-menu'), 'true', 'fallback menu uses native chat menu styling');
   assert.equal(fallbackMenu.querySelector('[data-danger="true"]'), null, 'fallback Delete matches native monochrome styling');
+
+  // Regression (v2.2.37): active chat absent from left sidebar Recents must NEVER click top-right React header/Export/Progress buttons
+  const header = env.document.createElement('header');
+  const topExportBtn = env.document.createElement('button');
+  topExportBtn.setAttribute('aria-label', 'Open menu for conversation actions.');
+  topExportBtn.setAttribute('aria-haspopup', 'menu');
+  let topBarClicked = false;
+  topExportBtn.click = () => { topBarClicked = true; };
+  header.appendChild(topExportBtn);
+  env.document.body.appendChild(header);
+
+  env.location.href = 'https://gemini.google.com/u/1/app/old9876543210fed';
+  env.location.pathname = '/u/1/app/old9876543210fed';
+  oldMoreBtn.click();
+  assert.equal(topBarClicked, false, 'does not click React top-right export/progress button for active unpaginated project chat');
+  assert.equal(fallbackMenu.getAttribute('data-open'), 'true', 'opens full project fallback menu with Delete');
+  const labels = Array.from(fallbackMenu.querySelectorAll('.gxu-fm-label')).map((el) => el.textContent);
+  assert.ok(labels.includes('Delete'), 'fallback menu includes Delete');
+  assert.ok(labels.includes('AI Rename'), 'fallback menu includes AI Rename');
 });
 
 test('v2.2.5 parses multi-chunk @defer GraphQL quota streams, highlights Google Blue oval pill without blue font, sorts running chats to top, and places All project icon inside conversation-title', () => {

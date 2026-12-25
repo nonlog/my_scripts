@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.36
+// @version      2.2.37
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), AI Auto-Rename (default gemini-flash-lite-latest), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -8036,21 +8036,17 @@
   }
 
   function findTopBarConversationMenuButton() {
+    // Only legacy Angular exposes a genuine top-bar conversation-actions button (Share/Pin/Rename/Delete).
+    // On React/Base-UI Island, top-right header/menu buttons are Export/Legal menus or Task Progress drawers
+    // and must NEVER be clicked as a substitute for a sidebar conversation actions menu.
     const direct = document.querySelector?.(
-      'button[aria-label="Open menu for conversation actions."], button[data-test-id="conversation-actions-menu-icon-button"], top-bar-actions button[aria-haspopup="menu"], header button[aria-haspopup="menu"]'
+      'button[data-test-id="conversation-actions-menu-icon-button"]'
     );
     if (direct) {
       const r = direct.getBoundingClientRect?.();
       if (!r || (r.width > 0 && r.height > 0)) return direct;
     }
-    const btns = Array.from(document.querySelectorAll?.('header button, top-bar-actions button, button[aria-haspopup="menu"]') || []);
-    return btns.find((b) => {
-      if (projectsSectionEl?.contains?.(b)) return false;
-      const r = b.getBoundingClientRect?.();
-      if (!r || r.width <= 0 || r.top > 120 || r.left < 240) return false;
-      const aria = String(b.getAttribute?.('aria-label') || '');
-      return /conversation actions|more options|more|更多|对话操作|选项/i.test(aria);
-    }) || null;
+    return null;
   }
 
   function repositionNativeMenuOverlay(menuEl, anchorRect) {
@@ -8293,21 +8289,10 @@
           return;
         }
         if (++tries < 8) { requestAnimationFrame(waitBtn); return; }
-        const curNow = getCurrentConversationInfo();
-        const topNow = (curNow && curNow.convId === item.convId) ? findTopBarConversationMenuButton() : null;
-        if (topNow) triggerNativeMenuAtAnchor(topNow, convInfo, anchorBtn, chatRow);
-        else openProjectChatOverflowFallback(proj, item, anchorBtn);
+        openProjectChatOverflowFallback(proj, item, anchorBtn);
       };
       requestAnimationFrame(waitBtn);
       return true;
-    }
-    const cur = getCurrentConversationInfo();
-    if (cur && cur.convId === item.convId) {
-      const topBtn = findTopBarConversationMenuButton();
-      if (topBtn) {
-        triggerNativeMenuAtAnchor(topBtn, convInfo, anchorBtn, chatRow);
-        return true;
-      }
     }
     openProjectChatOverflowFallback(proj, item, anchorBtn);
     return false;
@@ -8319,7 +8304,7 @@
     if (Date.now() - pending.at > 12000) { pendingOpenNativeMenuForConv = null; return; }
     const cur = getCurrentConversationInfo();
     if (!cur || cur.convId !== pending.convId) return;
-    const triggerBtn = findTopBarConversationMenuButton() || findNativeConversationMenuButton(pending.convId);
+    const triggerBtn = findNativeConversationMenuButton(pending.convId) || findTopBarConversationMenuButton();
     if (!triggerBtn) return;
     pendingOpenNativeMenuForConv = null;
     if (pending.action) {
