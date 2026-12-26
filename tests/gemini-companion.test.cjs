@@ -512,12 +512,12 @@ function createMiniDOM({
   return { hookApi, document, location, window: context.window, footerRow, profileBlock, gearBtn, scroller, storage, sidenav };
 }
 
-test('v2.2.37 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
+test('v2.2.38 keeps Gemini Companion identity, native M3 tokens, blue icon, matches metadata, and avoids innerHTML', () => {
   assert.match(scriptSource, /@name\s+Gemini Companion/);
   assert.match(metaSource, /@name\s+Gemini Companion/);
   assert.match(scriptSource, /@icon\s+data:image\/svg\+xml/);
-  assert.match(scriptSource, /@version\s+2\.2\.37/);
-  assert.match(metaSource, /@version\s+2\.2\.37/);
+  assert.match(scriptSource, /@version\s+2\.2\.38/);
+  assert.match(metaSource, /@version\s+2\.2\.38/);
   assert.match(scriptSource, /@grant\s+unsafeWindow/);
   assert.match(metaSource, /@grant\s+unsafeWindow/);
   assert.match(scriptSource, /:has\(> \.gxu-all-proj-icon\)/);
@@ -2542,7 +2542,7 @@ test('v2.2.4 extracts UsagePageSurface bundle URLs and sends includeUsageLimits 
   assert.match(scriptSource, /includeUsageLimits:\s*true/);
 });
 
-test('v2.2.4 resolves native 3-dot button from sibling inside .conversation-items-container and styles fallback natively', () => {
+test('v2.2.4 resolves native 3-dot button from sibling inside .conversation-items-container and styles fallback natively', async () => {
   const env = createMiniDOM({ href: 'https://gemini.google.com/app/other000000000000' });
   const aside = env.document.createElement('aside');
   aside.setAttribute('data-test-id', 'side-nav');
@@ -2603,6 +2603,38 @@ test('v2.2.4 resolves native 3-dot button from sibling inside .conversation-item
   const labels = Array.from(fallbackMenu.querySelectorAll('.gxu-fm-label')).map((el) => el.textContent);
   assert.ok(labels.includes('Delete'), 'fallback menu includes Delete');
   assert.ok(labels.includes('AI Rename'), 'fallback menu includes AI Rename');
+
+  // Regression (v2.2.38): clicking Delete in fallback menu scrolls sidebar to paginate & trigger native Delete WITHOUT navigating to the chat
+  let navigated = false;
+  env.location.assign = () => { navigated = true; };
+  scrollWrap.scrollHeight = 1600;
+  scrollWrap.clientHeight = 600;
+  scrollWrap.scrollTop = 120;
+  let lazyNativeMenuClicked = false;
+  scrollWrap.addEventListener('scroll', () => {
+    if (!chatsSec.querySelector('a[href*="/app/old9876543210fed"]')) {
+      const lazyRow = env.document.createElement('div');
+      lazyRow.className = 'conversation-items-container';
+      const lazyLink = env.document.createElement('a');
+      lazyLink.setAttribute('href', '/u/1/app/old9876543210fed');
+      lazyLink.textContent = 'Archived Chat';
+      const lazyMore = env.document.createElement('button');
+      lazyMore.setAttribute('aria-haspopup', 'menu');
+      lazyMore.click = () => { lazyNativeMenuClicked = true; };
+      lazyRow.appendChild(lazyLink);
+      lazyRow.appendChild(lazyMore);
+      chatsSec.appendChild(lazyRow);
+      scrollWrap.scrollHeight = 2000;
+    }
+  });
+  const deleteItemBtn = Array.from(fallbackMenu.querySelectorAll('.gxu-fm-item')).find(
+    (b) => b.querySelector('.gxu-fm-label')?.textContent === 'Delete'
+  );
+  assert.ok(deleteItemBtn, 'finds Delete button in fallback menu');
+  deleteItemBtn.click();
+  await new Promise((r) => setTimeout(r, 220));
+  assert.equal(navigated, false, 'clicking Delete does NOT navigate to the conversation');
+  assert.equal(lazyNativeMenuClicked, true, 'auto-scrolls sidebar, locates lazy row, and clicks its native 3-dot menu');
 });
 
 test('v2.2.5 parses multi-chunk @defer GraphQL quota streams, highlights Google Blue oval pill without blue font, sorts running chats to top, and places All project icon inside conversation-title', () => {

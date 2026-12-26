@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Companion
 // @namespace    https://github.com/nonlog/my_scripts
-// @version      2.2.37
+// @version      2.2.38
 // @description  Gemini Web companion: native Google Gemini M3 design language, 5h/weekly usage quotas, compact top sidebar nav with Connectors shortcut & folded More menu, sidebar Projects (63 deduplicated Google Lumi monochrome SVG icons, sidenav-island-host support, new-chat-in-project, active project pill, Replace Notebooks & WebDAV sync), AI Auto-Rename (default gemini-flash-lite-latest), quick @ connector preset button (Executor / Gemini Dev / Dual), full-history Markdown export, Auto Medium/High thinking level, Chinese/English UI, and right-side turn timeline.
 // @icon         data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='26' fill='%231A73E8'/%3E%3Cpath d='M54 24C57 41 67 51 84 54C67 57 57 67 54 84C51 67 41 57 24 54C41 51 51 41 54 24Z' fill='%23FFFFFF'/%3E%3C/svg%3E
 // @homepage     https://github.com/nonlog/my_scripts
@@ -8160,20 +8160,189 @@
     requestAnimationFrame(attach);
   }
 
-  function dispatchDeferredNativeAction(convInfo, actionKey) {
+  let pendingNativeDeleteCleanup = null;
+
+  function armNativeDeleteConfirmWatcher(convId) {
+    const id = normalizeConversationId(convId);
+    if (!id) return;
+    if (pendingNativeDeleteCleanup) {
+      pendingNativeDeleteCleanup();
+      pendingNativeDeleteCleanup = null;
+    }
+    const expiresAt = Date.now() + 20000;
+    const onDocClick = (e) => {
+      if (Date.now() > expiresAt) {
+        cleanup();
+        return;
+      }
+      const btn = e.target?.closest?.('button, [role="button"]');
+      if (!btn) return;
+      const inDialog = Boolean(btn.closest?.('[role="dialog"], [role="alertdialog"], mat-dialog-container, .mdc-dialog'));
+      if (!inDialog) return;
+      const label = menuItemLabel(btn);
+      if (/^(?:delete|删除|刪除)$/i.test(label) || (MENU_DELETE_RE.test(label) && !/cancel|取消/i.test(label))) {
+        cleanup();
+        setTimeout(() => removeConversationFromProjects(id), 120);
+      } else if (/cancel|取消/i.test(label)) {
+        cleanup();
+      }
+    };
+    const timer = setTimeout(() => cleanup(), 20500);
+    const cleanup = () => {
+      clearTimeout(timer);
+      document.removeEventListener?.('click', onDocClick, true);
+      if (pendingNativeDeleteCleanup === cleanup) pendingNativeDeleteCleanup = null;
+    };
+    pendingNativeDeleteCleanup = cleanup;
+    document.addEventListener?.('click', onDocClick, true);
+  }
+
+  function findSidebarScrollContainer() {
+    let cur = projectsSectionEl?.parentElement || null;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      if (isScrollContainerEl(cur) || ((cur.scrollHeight || 0) > (cur.clientHeight || 0) + 8)) {
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    const sideNav =
+      document.querySelector?.('aside[data-test-id="side-nav"]') ||
+      document.querySelector?.('sidenav-island-host') ||
+      document.querySelector?.('bard-sidenav') ||
+      document.querySelector?.('side-navigation-v2');
+    if (sideNav) {
+      const known = sideNav.querySelector?.('infinite-scroller, .chat-history-list');
+      if (known) return known;
+      const all = Array.from(sideNav.querySelectorAll?.('div, nav, section') || []);
+      const hit = all.find(
+        (el) => !projectsSectionEl?.contains?.(el) && (isScrollContainerEl(el) || (el.scrollHeight || 0) > (el.clientHeight || 0) + 8)
+      );
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  async function revealNativeRowMenuButton(convId) {
+    const direct = findNativeConversationMenuButton(convId);
+    if (direct) return direct;
+    const row = findNativeConversationRow(convId);
+    if (!row) return null;
+    try {
+      const link = findNativeConversationLink(convId);
+      for (const t of [row, link].filter(Boolean)) {
+        if (typeof PointerEvent === 'function') {
+          t.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+          t.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false, pointerType: 'mouse' }));
+          t.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }));
+        }
+        if (typeof MouseEvent === 'function') {
+          t.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+          t.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
+        }
+      }
+    } catch {}
+    for (let i = 0; i < 6; i++) {
+      await waitMs(25);
+      const revealed = findNativeConversationMenuButton(convId);
+      if (revealed) return revealed;
+    }
+    return null;
+  }
+
+  let deferredActionInFlight = false;
+
+  async function dispatchDeferredNativeAction(convInfo, actionKey) {
     closeProjectPopups();
-    const nativeBtn = findNativeConversationMenuButton(convInfo.convId);
-    if (nativeBtn) {
-      triggerNativeMenuAtAnchor(nativeBtn, convInfo, null, null, actionKey);
+    if (!convInfo?.convId) return;
+    if (actionKey === 'delete') armNativeDeleteConfirmWatcher(convInfo.convId);
+
+    const immediateBtn = await revealNativeRowMenuButton(convInfo.convId);
+    if (immediateBtn) {
+      triggerNativeMenuAtAnchor(immediateBtn, convInfo, null, null, actionKey);
       return;
     }
-    pendingOpenNativeMenuForConv = { convId: convInfo.convId, info: convInfo, action: actionKey, at: Date.now() };
-    const cur = getCurrentConversationInfo();
-    if (cur && cur.convId === convInfo.convId) {
-      consumePendingOpenNativeMenu();
+
+    if (deferredActionInFlight) return;
+    const scroller = findSidebarScrollContainer();
+    if (!scroller) {
+      showCompanionToast(
+        uiText('Scroll sidebar to load this chat first', '请先向下滚动侧边栏加载该会话'),
+        { durationMs: 2600 }
+      );
       return;
     }
-    navigateToConversation(convInfo.convId);
+
+    deferredActionInFlight = true;
+    const origScrollTop = Number(scroller.scrollTop) || 0;
+    showCompanionToast(
+      uiText('Locating chat in sidebar…', '正在侧边栏历史中定位会话…'),
+      { durationMs: 4000 }
+    );
+
+    let foundRow = null;
+    try {
+      let stalled = 0;
+      const countNativeRows = () =>
+        document.querySelectorAll?.(
+          'aside[data-test-id="side-nav"] a[href*="/app/"], sidenav-island-host a[href*="/app/"], bard-sidenav a[href*="/app/"], [data-conversation-id]'
+        ).length || 0;
+
+      for (let step = 0; step < 24; step++) {
+        foundRow = findNativeConversationRow(convInfo.convId);
+        if (foundRow) break;
+        const prevHeight = Number(scroller.scrollHeight) || 0;
+        const prevCount = countNativeRows();
+        scroller.scrollTop = prevHeight;
+        try {
+          if (typeof Event === 'function') scroller.dispatchEvent?.(new Event('scroll'));
+        } catch {}
+
+        for (let tick = 0; tick < 4; tick++) {
+          await waitMs(80);
+          foundRow = findNativeConversationRow(convInfo.convId);
+          if (foundRow) break;
+        }
+        if (foundRow) break;
+
+        const nextHeight = Number(scroller.scrollHeight) || 0;
+        const nextCount = countNativeRows();
+        if (nextHeight <= prevHeight && nextCount <= prevCount) {
+          stalled++;
+          if (stalled >= 3) break;
+        } else {
+          stalled = 0;
+        }
+      }
+
+      if (foundRow) {
+        try { foundRow.scrollIntoView?.({ block: 'center' }); } catch {}
+        await waitMs(30);
+        const btn = await revealNativeRowMenuButton(convInfo.convId);
+        if (btn) {
+          triggerNativeMenuAtAnchor(btn, convInfo, null, null, actionKey);
+          setTimeout(() => {
+            try { scroller.scrollTop = origScrollTop; } catch {}
+          }, 260);
+          return;
+        }
+      }
+
+      try { scroller.scrollTop = origScrollTop; } catch {}
+      if (actionKey === 'delete') {
+        removeConversationFromProjects(convInfo.convId);
+        showCompanionToast(
+          uiText('Chat not in history — removed from project', '该会话已不在历史记录中，已从项目移除'),
+          { durationMs: 2800 }
+        );
+      } else {
+        showCompanionToast(
+          uiText('Chat not found in sidebar history', '未在侧边栏历史中找到该会话'),
+          { durationMs: 2600 }
+        );
+      }
+    } finally {
+      deferredActionInFlight = false;
+    }
   }
 
   function openProjectChatOverflowFallback(proj, item, anchorBtn) {
